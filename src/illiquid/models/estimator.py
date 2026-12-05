@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from illiquid.models.blend import TrustParams, blend, estimate_trust
-from illiquid.models.spread_model import TRAINING_WINDOW_DAYS, SpreadModel, fit_spread_model
+from illiquid.models.spread_model import OUTLIER_SIGMAS, TRAINING_WINDOW_DAYS, SpreadModel, fit_spread_model
 
 
 @dataclass
@@ -47,7 +47,10 @@ def estimate_spreads(
     """Spread guess and uncertainty for every bond alive on `value_date`.
 
     Only trades strictly before `value_date` are used.
-    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, trust, spread_bps,
+    A last trade further than OUTLIER_SIGMAS x the typical error from the model is treated as a
+    suspect (fat-finger) print: it is ignored and the bond falls back to the model guess.
+
+    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, suspect_last_trade, trust, spread_bps,
              sigma_bps     unsureness of the fair spread
              trade_sd_bps  unsureness of where the NEXT TRADE will land = sqrt(sigma^2 + trade noise),
                            used for the calibrated ranges because trades are what we can check
@@ -65,10 +68,15 @@ def estimate_spreads(
     out["own_gap_bps"] = out["bond_id"].map(last_gap)
     out["days_since_trade"] = (value_date - out["bond_id"].map(last["trade_date"])).dt.days
 
+    # Ignore absurd last trades: they would drag the price until the bond trades again.
+    limit = OUTLIER_SIGMAS * np.sqrt(model.model_sigma_bps**2 + estimator.trust.noise_var)
+    out["suspect_last_trade"] = out["own_gap_bps"].abs() > limit
+    usable_gap = out["own_gap_bps"].where(~out["suspect_last_trade"])
+
     guess, variance, trust = blend(
         out["model_bps"] + out["company_bps"],
         model.model_sigma_bps**2,
-        out["own_gap_bps"],
+        usable_gap,
         out["days_since_trade"],
         estimator.trust,
     )

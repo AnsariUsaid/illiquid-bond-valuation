@@ -25,6 +25,7 @@ from illiquid.models.features import make_features
 TRAINING_WINDOW_DAYS = 90   # learn from the last 90 days of trades
 HALF_LIFE_DAYS = 30         # a trade's weight halves every 30 days
 COMPANY_SHRINK_K = 5        # the K in n / (n + K)
+OUTLIER_SIGMAS = 6.0        # a gap beyond 6x the typical error is a suspect (fat-finger) trade; chosen by measurement (4x and 5x also dropped real trades)
 MIN_TRAINING_TRADES = 10
 
 
@@ -71,7 +72,10 @@ def fit_spread_model(spread_trades: pd.DataFrame, model_date: pd.Timestamp) -> S
 
     # Company correction: shrunk weighted average of each company's gaps.
     gaps = recent["spread_bps"].to_numpy() - regressor.predict(features)
-    table = pd.DataFrame({"issuer_id": recent["issuer_id"].to_numpy(), "gap": gaps, "w": weights.to_numpy()})
+    # Clip extreme gaps first ("winsorising"): one fat-finger trade must not skew a company's average.
+    typical = max(1.4826 * float(np.median(np.abs(gaps))), 1.0)
+    clipped = np.clip(gaps, -OUTLIER_SIGMAS * typical, OUTLIER_SIGMAS * typical)
+    table = pd.DataFrame({"issuer_id": recent["issuer_id"].to_numpy(), "gap": clipped, "w": weights.to_numpy()})
     corrections = {}
     for issuer, group in table.groupby("issuer_id"):
         average_gap = np.average(group["gap"], weights=group["w"])
