@@ -70,11 +70,22 @@ def test_works_without_an_answer_key(small_market):
 
 
 def test_too_short_history_raises(small_market):
+    # Nothing after the 30-day warm-up (no curve, no trade): there is nothing to replay.
     market, curves, spread_trades, _ = small_market
     from illiquid.curves import CurveHistory
     short = CurveHistory({d: curves.curve_on(d) for d in curves.dates[:5]})
+    early_trades = spread_trades[spread_trades["trade_date"] <= pd.Timestamp(curves.dates[4])]
     with pytest.raises(ValueError):
-        run_backtest(market.bonds, spread_trades, short)
+        run_backtest(market.bonds, early_trades, short)
+
+
+def test_short_curve_history_still_replays_later_trades(small_market):
+    # A curve file that stops early is not fatal: later trades use the latest earlier curve.
+    market, curves, spread_trades, _ = small_market
+    from illiquid.curves import CurveHistory
+    short = CurveHistory({d: curves.curve_on(d) for d in curves.dates[:40]})
+    result = run_backtest(market.bonds, spread_trades, short)
+    assert result.trade_log["date"].max() > pd.Timestamp(curves.dates[39])
 
 
 def test_every_staleness_group_is_honest_not_just_the_average(result):

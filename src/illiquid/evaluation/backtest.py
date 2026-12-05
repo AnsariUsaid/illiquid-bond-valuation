@@ -54,9 +54,14 @@ def run_backtest(
 
     on_progress(fraction done), if given, is called after each replayed day (used by the UI).
     """
-    days = [pd.Timestamp(d) for d in curves.dates]
-    first_day = days[0] + pd.Timedelta(days=WARM_UP_DAYS)
-    days = [d for d in days if d >= first_day]
+    # Replay every date that has a curve, a trade or an answer-key row. (Using curve dates alone
+    # silently skipped trades on days the curve file was missing; those days use the latest
+    # earlier curve, like the rest of the engine.)
+    first_day = pd.Timestamp(curves.dates[0]) + pd.Timedelta(days=WARM_UP_DAYS)
+    all_dates = {pd.Timestamp(d) for d in curves.dates} | {pd.Timestamp(d) for d in spread_trades["trade_date"].unique()}
+    if truth is not None:
+        all_dates |= {pd.Timestamp(d) for d in truth["date"].unique()}
+    days = sorted(d for d in all_dates if d >= first_day)
     if not days:
         raise ValueError(f"need more than {WARM_UP_DAYS} days of curve history to run a backtest")
 
