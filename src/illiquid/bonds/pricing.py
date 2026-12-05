@@ -16,10 +16,10 @@ Z-spread      A constant extra rate added on top of the risk-free zero curve so 
 All prices are per 100 of face value. All rates are decimals (0.07 = 7%).
 """
 
-import math
 from collections.abc import Callable
 from datetime import date
 
+import numpy as np
 from scipy.optimize import brentq
 
 from illiquid.bonds.bond import Bond
@@ -153,6 +153,20 @@ ZeroCurve = Callable[[float], float]
 """A function: time in years -> continuously compounded risk-free zero rate."""
 
 
+def _risk_free_values(bond: Bond, settle: date, zero_rate: ZeroCurve) -> tuple[np.ndarray, np.ndarray]:
+    """Time to each payment (years) and each payment discounted at the risk-free rate only.
+
+    Computed once, so that trying many spreads (while solving) is just
+        price(spread) = sum of  risk_free_value_i * exp(-spread * t_i)
+    which is the same formula as below, only faster.
+    """
+    flows = cash_flows(bond, settle)
+    times = np.array([actual_days(settle, pay_date) / 365.0 for pay_date, _ in flows])
+    amounts = np.array([amount for _, amount in flows])
+    rates = np.array([zero_rate(t) for t in times])
+    return times, amounts * np.exp(-rates * times)
+
+
 def dirty_price_from_zspread(bond: Bond, settle: date, zero_rate: ZeroCurve, spread: float) -> float:
     """Present value when every cash flow is discounted at (risk-free zero rate + spread).
 
@@ -161,18 +175,16 @@ def dirty_price_from_zspread(bond: Bond, settle: date, zero_rate: ZeroCurve, spr
     t_i is the time to each payment in years (actual days / 365). Continuous compounding
     matches the zero curve fitted in the curves module.
     """
-    price = 0.0
-    for pay_date, amount in cash_flows(bond, settle):
-        t = actual_days(settle, pay_date) / 365.0
-        price += amount * math.exp(-(zero_rate(t) + spread) * t)
-    return price
+    times, risk_free_values = _risk_free_values(bond, settle, zero_rate)
+    return float(np.sum(risk_free_values * np.exp(-spread * times)))
 
 
 def zspread_from_dirty_price(bond: Bond, settle: date, zero_rate: ZeroCurve, dirty_price: float) -> float:
     """The Z-spread that reproduces a dirty price. Solved with Brent's method, as for yield."""
+    times, risk_free_values = _risk_free_values(bond, settle, zero_rate)
 
     def gap(spread: float) -> float:
-        return dirty_price_from_zspread(bond, settle, zero_rate, spread) - dirty_price
+        return float(np.sum(risk_free_values * np.exp(-spread * times))) - dirty_price
 
     if gap(LOWEST_RATE) < 0 or gap(HIGHEST_RATE) > 0:
         raise ValueError(f"no spread between {LOWEST_RATE:.0%} and {HIGHEST_RATE:.0%} gives this price")
