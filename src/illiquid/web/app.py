@@ -57,13 +57,22 @@ STORE = Store()
 JOBS: dict[str, dict] = {}
 
 
+CODE_DIR = Path(__file__).resolve().parents[1]  # the illiquid package
+
+
 def _fingerprint(folder: Path) -> str:
-    """A hash of the input files, so cached results are reused only for identical data."""
+    """A hash of the input files AND the engine code.
+
+    Cached results are reused only when both are identical. Hashing the data alone was a
+    bug: after an engine fix, the cache kept serving results from the old code.
+    """
     digest = hashlib.sha256()
     for name in INPUT_FILES + ["truth.csv"]:
         path = folder / name
         if path.exists():
             digest.update(path.read_bytes())
+    for source in sorted(CODE_DIR.rglob("*.py")):
+        digest.update(source.read_bytes())
     return digest.hexdigest()[:16]
 
 

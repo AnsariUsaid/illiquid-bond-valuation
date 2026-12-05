@@ -54,3 +54,12 @@ def test_upload_run_finishes_and_replaces_results(client, web_data_dir, tmp_path
     assert job["phase"] == "done", job.get("error")
     assert job["progress"] == 1.0 and job["bonds_valued"] > 0
     assert client.get("/api/overview").json()["dataset"] == "yours"
+
+
+def test_cache_key_changes_when_engine_code_changes(tmp_path, monkeypatch, web_data_dir):
+    before = web_app._fingerprint(web_data_dir)
+    code = tmp_path / "illiquid"
+    code.mkdir()
+    (code / "engine.py").write_text("# a different engine")
+    monkeypatch.setattr(web_app, "CODE_DIR", code)
+    assert web_app._fingerprint(web_data_dir) != before

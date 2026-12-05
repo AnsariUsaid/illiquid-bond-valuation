@@ -10,11 +10,16 @@ width     average full width of the range (bps). Narrower is better, but only if
 
 import pandas as pd
 
+from illiquid.uncertainty.groups import GROUPS
+
 from illiquid.uncertainty import LEVELS
 from illiquid.uncertainty.intervals import level_name
 
-STALENESS_BUCKETS = [(-1, 7, "traded within 7 days"), (7, 30, "8-30 days"),
-                     (30, 90, "31-90 days"), (90, 10**6, "over 90 days")]
+# (lower, upper, name): built from the calibration groups so the two can never disagree.
+STALENESS_BUCKETS = [
+    (GROUPS[i - 1][1] if i else -1, upper if upper != float("inf") else 10**6, name)
+    for i, (name, upper) in enumerate(GROUPS)
+]
 
 
 def _coverage_table(log: pd.DataFrame, levels) -> dict:

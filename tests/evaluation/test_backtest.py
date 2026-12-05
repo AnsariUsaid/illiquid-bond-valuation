@@ -19,7 +19,7 @@ def result(small_market):
 def test_produces_both_logs(result):
     assert len(result.trade_log) > 500
     assert len(result.truth_log) > 500
-    assert result.calibrator.is_calibrated
+    assert any(c.is_calibrated for c in result.calibrators.values())
 
 
 def test_ranges_are_honest_on_unseen_trades(result):
@@ -75,3 +75,15 @@ def test_too_short_history_raises(small_market):
     short = CurveHistory({d: curves.curve_on(d) for d in curves.dates[:5]})
     with pytest.raises(ValueError):
         run_backtest(market.bonds, spread_trades, short)
+
+
+def test_every_staleness_group_is_honest_not_just_the_average(result):
+    # The overall average once hid stale bonds at 83% and fresh ones at 92%.
+    # With one calibrator per group, each group with enough trades must be near 90% itself.
+    log = result.trade_log[result.trade_log["calibrated"]]
+    checked = 0
+    for group, part in log.groupby("group"):
+        if len(part) >= 150:
+            assert part["inside_90"].mean() == pytest.approx(0.90, abs=0.05), group
+            checked += 1
+    assert checked >= 2

@@ -4,7 +4,7 @@ Every replayed day follows the same strict order, so the future can never leak i
 
     1. GUESS   value every bond using only trades from BEFORE today
     2. REVEAL  look at today's trades and note how far off each guess was
-    3. LEARN   feed those mistakes to the range calibrator (used from tomorrow on)
+    3. LEARN   feed each mistake to the calibrator of its staleness group (used from tomorrow on)
 
 The model is retrained once a week; between retrains, new trades are still used as
 each bond's "last trade". If the data includes an answer key (practice data only),
@@ -22,6 +22,7 @@ from illiquid.data.loader import bonds_by_id
 from illiquid.models.baselines import last_price, peer_average_spread
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 from illiquid.uncertainty import LEVELS, AdaptiveConformalCalibrator
+from illiquid.uncertainty.groups import GROUP_NAMES, staleness_group
 from illiquid.uncertainty.intervals import level_name, mistake_score
 
 WARM_UP_DAYS = 30        # calendar days of history before the first guess
@@ -32,7 +33,8 @@ RETRAIN_EVERY_DAYS = 5   # replayed (business) days between retrains
 class BacktestResult:
     trade_log: pd.DataFrame   # one row per trade: our guess, ranges, baselines, and what happened
     truth_log: pd.DataFrame   # one row per bond per answer-key date (empty without an answer key)
-    calibrator: AdaptiveConformalCalibrator  # warmed up on the whole history, ready for "today"
+    # One calibrator per staleness group, warmed up on the whole history, ready for "today".
+    calibrators: dict[str, AdaptiveConformalCalibrator]
     last_day: pd.Timestamp
 
 
@@ -62,7 +64,8 @@ def run_backtest(
     trades_by_day = {day: group for day, group in spread_trades.groupby("trade_date")}
     truth_by_day = {day: group for day, group in truth.groupby("date")} if truth is not None else {}
 
-    calibrator = AdaptiveConformalCalibrator(levels=levels)
+    # One calibrator per staleness group: each group's own mistakes set its own range width.
+    calibrators = {name: AdaptiveConformalCalibrator(levels=levels) for name in GROUP_NAMES}
     estimator = None
     days_since_retrain = RETRAIN_EVERY_DAYS
     trade_rows, truth_rows = [], []
@@ -80,8 +83,10 @@ def run_backtest(
         days_since_retrain += 1
 
         guesses = estimate_spreads(estimator, bonds, day, spread_trades).set_index("bond_id")
-        multipliers = calibrator.multipliers()
-        calibrated = calibrator.is_calibrated
+        guesses["group"] = guesses["days_since_trade"].map(staleness_group)
+        # Today's multipliers, fixed before any of today's trades are seen.
+        multipliers = {name: cal.multipliers() for name, cal in calibrators.items()}
+        calibrated = {name: cal.is_calibrated for name, cal in calibrators.items()}
 
         todays_trades = trades_by_day.get(day)
         todays_truth = truth_by_day.get(day)
@@ -91,12 +96,13 @@ def run_backtest(
         curve = curves.curve_on(day.date())
 
         # --- 2. REVEAL today's trades and score each guess ---------------------
-        scores = []
+        scores = []  # (group, score) pairs
         if todays_trades is not None:
             for trade in todays_trades.itertuples():
                 g = guesses.loc[trade.bond_id]
+                group = g["group"]
                 row = {
-                    "date": day, "bond_id": trade.bond_id, "calibrated": calibrated,
+                    "date": day, "bond_id": trade.bond_id, "group": group, "calibrated": calibrated[group],
                     "actual_spread_bps": trade.spread_bps, "actual_price": trade.clean_price,
                     "guess_spread_bps": g["spread_bps"], "trade_sd_bps": g["trade_sd_bps"],
                     "days_since_trade": g["days_since_trade"], "trust": g["trust"],
@@ -106,11 +112,11 @@ def run_backtest(
                     "last_price": previous_price.get(trade.bond_id, np.nan),
                 }
                 for level in levels:
-                    half_width = multipliers[level] * g["trade_sd_bps"]
+                    half_width = multipliers[group][level] * g["trade_sd_bps"]
                     row[f"half_width_bps_{level_name(level)}"] = half_width
                     row[f"inside_{level_name(level)}"] = abs(trade.spread_bps - g["spread_bps"]) <= half_width
                 trade_rows.append(row)
-                scores.append(mistake_score(trade.spread_bps, g["spread_bps"], g["trade_sd_bps"]).item())
+                scores.append((group, mistake_score(trade.spread_bps, g["spread_bps"], g["trade_sd_bps"]).item()))
 
         # Practice data only: compare with the hidden true spreads.
         if todays_truth is not None:
@@ -118,18 +124,19 @@ def run_backtest(
                 if t.bond_id not in guesses.index:
                     continue
                 g = guesses.loc[t.bond_id]
+                group = g["group"]
                 row = {
-                    "date": day, "bond_id": t.bond_id, "calibrated": calibrated,
+                    "date": day, "bond_id": t.bond_id, "group": group, "calibrated": calibrated[group],
                     "true_spread_bps": t.true_spread_bps, "guess_spread_bps": g["spread_bps"],
                     "peer_spread_bps": peer[t.bond_id], "days_since_trade": g["days_since_trade"],
                 }
                 for level in levels:
-                    half_width = multipliers[level] * g["trade_sd_bps"]
+                    half_width = multipliers[group][level] * g["trade_sd_bps"]
                     row[f"inside_{level_name(level)}"] = abs(t.true_spread_bps - g["spread_bps"]) <= half_width
                 truth_rows.append(row)
 
         # --- 3. LEARN from today's mistakes (affects tomorrow's ranges) -------------
-        for s in scores:
-            calibrator.record(s)
+        for group, score in scores:
+            calibrators[group].record(score)
 
-    return BacktestResult(pd.DataFrame(trade_rows), pd.DataFrame(truth_rows), calibrator, days[-1])
+    return BacktestResult(pd.DataFrame(trade_rows), pd.DataFrame(truth_rows), calibrators, days[-1])
