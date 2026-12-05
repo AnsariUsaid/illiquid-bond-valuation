@@ -11,7 +11,8 @@ WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
 
 # Install dependencies first (cached layer), then copy the code.
 COPY pyproject.toml uv.lock .python-version README.md ./
@@ -21,4 +22,5 @@ COPY src ./src
 COPY tests ./tests
 RUN uv sync --frozen
 
-CMD ["uv", "run", "--frozen", "illiquid"]
+# The venv is already on PATH, so run directly (no re-sync at start-up).
+CMD ["illiquid"]

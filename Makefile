@@ -20,7 +20,7 @@ docker-run: docker-build   ## Build and run the pipeline inside the container
 	docker run --rm $(IMAGE)
 
 docker-test: docker-build  ## Build and run the test suite inside the container
-	docker run --rm $(IMAGE) uv run --frozen pytest
+	docker run --rm $(IMAGE) pytest
 
 clean:            ## Remove caches and generated output
 	rm -rf .venv .pytest_cache .hypothesis out reports
