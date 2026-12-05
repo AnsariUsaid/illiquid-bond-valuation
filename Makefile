@@ -1,0 +1,26 @@
+# One entry point for everything. Reviewers only need `make run` (local) or `make docker-run`.
+
+IMAGE := yubi-illiquid-valuation
+
+.PHONY: install run test docker-build docker-run docker-test clean
+
+install:          ## Install the exact locked dependencies into .venv
+	uv sync --frozen
+
+run: install      ## Run the full pipeline end to end on the sample data
+	uv run --frozen illiquid
+
+test: install     ## Run the whole test suite
+	uv run --frozen pytest
+
+docker-build:     ## Build the container image
+	docker build -t $(IMAGE) .
+
+docker-run: docker-build   ## Build and run the pipeline inside the container
+	docker run --rm $(IMAGE)
+
+docker-test: docker-build  ## Build and run the test suite inside the container
+	docker run --rm $(IMAGE) uv run --frozen pytest
+
+clean:            ## Remove caches and generated output
+	rm -rf .venv .pytest_cache .hypothesis out reports

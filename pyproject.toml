@@ -1,0 +1,29 @@
+[project]
+name = "illiquid"
+version = "0.1.0"
+description = "Valuation engine for rarely traded bonds: fair price plus a calibrated prediction interval."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+    "scikit-learn==1.9.1",
+    "scipy==1.18.1",
+]
+
+[project.scripts]
+illiquid = "illiquid.cli:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.170.28",
+    "pytest==9.2.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

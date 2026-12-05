@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Generated outputs
+out/
+reports/
+
+# Real datasets downloaded locally (licence does not allow redistribution)
+data/kaggle/
+
+# Private working notes — never pushed
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+NOTES*.md
+*.private.md
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
