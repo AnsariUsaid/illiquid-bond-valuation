@@ -2,6 +2,7 @@
 
     illiquid run [--data-dir DIR] [--out DIR] [--as-of YYYY-MM-DD]
                                   backtest + scorecard + today's valuations (`make run`)
+    illiquid serve                start the web UI + API on http://localhost:8000 (`make ui`)
     illiquid simulate --out DIR   generate a practice market into DIR
     illiquid check DIR            load and check the input files in DIR
 """
@@ -30,6 +31,20 @@ def _run(args: argparse.Namespace) -> None:
     print(sample.head(8).round(3).to_string(index=False))
     print(f"\nWrote: {', '.join(str(p) for p in paths)}")
     print(f"Done in {time.time() - started:.1f} s.")
+
+
+def _serve(args: argparse.Namespace) -> None:
+    try:
+        import uvicorn
+
+        from illiquid.web.app import app, load_sample
+    except ImportError:
+        raise SystemExit("The web UI needs the 'web' dependency group: run `make ui` (or uv sync --group web).")
+
+    print("Preparing results for the sample data (about a minute the first time, then cached) ...")
+    load_sample()
+    print(f"Stillwater is running on http://localhost:{args.port}  (Ctrl+C to stop)")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 def _simulate(args: argparse.Namespace) -> None:
@@ -63,6 +78,11 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--out", default="out", help="folder to write valuations.csv, predictions.csv, metrics.json")
     run.add_argument("--as-of", default=None, help="value bonds on this date (YYYY-MM-DD) using only earlier data")
     run.set_defaults(handler=_run)
+
+    serve = commands.add_parser("serve", help="start the web UI and its API")
+    serve.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0 inside Docker)")
+    serve.add_argument("--port", type=int, default=8000, help="port to listen on")
+    serve.set_defaults(handler=_serve)
 
     simulate = commands.add_parser("simulate", help="generate a practice market")
     simulate.add_argument("--out", default="data/sample", help="folder to write the CSV files into")

@@ -2,7 +2,7 @@
 
 IMAGE := yubi-illiquid-valuation
 
-.PHONY: install data run test docker-build docker-run docker-test clean
+.PHONY: install data run test ui ui-dev docker-build docker-run docker-test clean
 
 install:          ## Install the exact locked dependencies into .venv
 	uv sync --frozen
@@ -13,8 +13,9 @@ data: install     ## Regenerate the sample practice market in data/sample (seed 
 run: install      ## Run the full pipeline end to end on the sample data (writes out/)
 	uv run --frozen illiquid run
 
-test: install     ## Run the whole test suite
-	uv run --frozen pytest
+test:             ## Run the whole test suite (including the web API tests)
+	uv sync --frozen --all-groups
+	uv run --frozen --all-groups pytest
 
 docker-build:     ## Build the container image
 	docker build -t $(IMAGE) .

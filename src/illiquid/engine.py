@@ -6,13 +6,14 @@
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
 from illiquid.curves import CurveHistory, fit_curve_history
-from illiquid.data import load_market
+from illiquid.data import MarketData, load_market
 from illiquid.evaluation.backtest import BacktestResult, run_backtest
 from illiquid.evaluation.metrics import build_metrics
 from illiquid.models.estimator import estimate_spreads, fit_estimator
@@ -31,22 +32,48 @@ VALUATION_COLUMNS = [
 ]
 
 
+# The stages a run goes through, in order. The web UI shows these as live progress.
+STAGES = [
+    "Reading and checking the files",
+    "Fitting the daily risk-free curves",
+    "Turning trade prices into spreads",
+    "Replaying history day by day",
+    "Valuing every bond today",
+]
+
+
 @dataclass
 class RunResult:
     valuations: pd.DataFrame
     backtest: BacktestResult
     metrics: dict
     data_report: str
+    market: MarketData            # the checked input (bonds, trades, curve points, dropped rows)
+    curves: CurveHistory          # fitted risk-free curves (only dates before the valuation date)
+    spread_trades: pd.DataFrame   # trades with their implied spreads
 
 
-def run_pipeline(data_dir: str | Path, as_of: str | None = None) -> RunResult:
+def _ignore(*_args) -> None:
+    pass
+
+
+def run_pipeline(
+    data_dir: str | Path,
+    as_of: str | None = None,
+    on_stage: Callable[[int, str], None] = _ignore,
+    on_progress: Callable[[float], None] = _ignore,
+) -> RunResult:
     """Run everything on the three CSV files in `data_dir`.
 
     as_of: value bonds on this date using only data from before it. By default the
     valuation date is the business day after the last curve date, so every trade counts.
+    on_stage(i, name) is called as each of STAGES starts; on_progress(0..1) reports how far
+    the history replay (the slow part) has got. Both are optional and only used by the UI.
     """
     data_dir = Path(data_dir)
+    on_stage(0, STAGES[0])
     market = load_market(data_dir)
+    on_stage(1, STAGES[1])
     curves = fit_curve_history(market.curve_points)
 
     if as_of is not None:
@@ -58,6 +85,7 @@ def run_pipeline(data_dir: str | Path, as_of: str | None = None) -> RunResult:
     else:
         value_date = pd.Timestamp(curves.dates[-1]) + pd.offsets.BDay(1)
 
+    on_stage(2, STAGES[2])
     spread_trades, skipped = add_trade_spreads(market.trades, market.bonds, curves)
     spread_trades = spread_trades[spread_trades["trade_date"] < value_date]
 
@@ -66,15 +94,17 @@ def run_pipeline(data_dir: str | Path, as_of: str | None = None) -> RunResult:
         truth = pd.read_csv(data_dir / TRUTH_FILE, parse_dates=["date"])
         truth = truth[truth["date"] < value_date]
 
-    backtest = run_backtest(market.bonds, spread_trades, curves, truth)
+    on_stage(3, STAGES[3])
+    backtest = run_backtest(market.bonds, spread_trades, curves, truth, on_progress=on_progress)
 
+    on_stage(4, STAGES[4])
     estimator = fit_estimator(spread_trades, value_date)
     table = estimate_spreads(estimator, market.bonds, value_date, spread_trades)
     valuations = add_price_ranges(
         table, market.bonds, value_date, curves.curve_on(value_date.date()),
         backtest.calibrator.multipliers(), backtest.calibrator.is_calibrated,
     )
-    details = market.bonds.set_index("bond_id")[["issuer_id", "rating", "sector"]]
+    details = market.bonds.set_index("bond_id")[["issuer_id", "rating", "sector"]]  # for the output file
     valuations = valuations.join(details, on="bond_id")[VALUATION_COLUMNS]
 
     metrics = build_metrics(backtest.trade_log, backtest.truth_log)
@@ -89,10 +119,10 @@ def run_pipeline(data_dir: str | Path, as_of: str | None = None) -> RunResult:
         "range_multipliers": {f"{round(k * 100)}": round(v, 4) for k, v in backtest.calibrator.multipliers().items()},
     }
 
-    return RunResult(valuations, backtest, metrics, market.problem_summary())
+    return RunResult(valuations, backtest, metrics, market.problem_summary(), market, curves, spread_trades)
 
 
-def _rounded(table: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:
+def round_numbers(table: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:
     """Round only the number columns (dates and text are left as they are)."""
     table = table.copy()
     numbers = table.select_dtypes("number").columns
@@ -105,7 +135,7 @@ def write_outputs(result: RunResult, out_dir: str | Path) -> list[Path]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths = [out / "valuations.csv", out / "predictions.csv", out / "metrics.json"]
-    _rounded(result.valuations).to_csv(paths[0], index=False, date_format="%Y-%m-%d")
-    _rounded(result.backtest.trade_log).to_csv(paths[1], index=False, date_format="%Y-%m-%d")
+    round_numbers(result.valuations).to_csv(paths[0], index=False, date_format="%Y-%m-%d")
+    round_numbers(result.backtest.trade_log).to_csv(paths[1], index=False, date_format="%Y-%m-%d")
     paths[2].write_text(json.dumps(result.metrics, indent=2))
     return paths

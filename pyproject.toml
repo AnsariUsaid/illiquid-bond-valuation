@@ -19,6 +19,12 @@ dev = [
     "hypothesis==6.170.28",
     "pytest==9.2.0",
 ]
+web = [
+    "fastapi==0.165.2",
+    "httpx2==2.18.0",
+    "python-multipart==0.0.34",
+    "uvicorn==0.55.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.9,<0.13"]

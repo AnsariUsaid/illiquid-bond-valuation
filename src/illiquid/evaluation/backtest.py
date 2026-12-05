@@ -46,8 +46,12 @@ def run_backtest(
     curves: CurveHistory,
     truth: pd.DataFrame | None = None,
     levels=LEVELS,
+    on_progress=None,
 ) -> BacktestResult:
-    """Replay every curve date after the warm-up. See the module docstring for the daily order."""
+    """Replay every curve date after the warm-up. See the module docstring for the daily order.
+
+    on_progress(fraction done), if given, is called after each replayed day (used by the UI).
+    """
     days = [pd.Timestamp(d) for d in curves.dates]
     first_day = days[0] + pd.Timedelta(days=WARM_UP_DAYS)
     days = [d for d in days if d >= first_day]
@@ -63,7 +67,9 @@ def run_backtest(
     days_since_retrain = RETRAIN_EVERY_DAYS
     trade_rows, truth_rows = [], []
 
-    for day in days:
+    for day_number, day in enumerate(days, start=1):
+        if on_progress is not None:
+            on_progress(day_number / len(days))
         # --- 1. GUESS (past data only) ------------------------------------------
         if days_since_retrain >= RETRAIN_EVERY_DAYS or estimator is None:
             try:
