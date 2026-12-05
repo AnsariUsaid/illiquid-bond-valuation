@@ -6,7 +6,6 @@ import pytest
 
 from illiquid.models.blend import DEFAULT_TRUST, TrustParams, blend, estimate_trust
 from illiquid.models.estimator import estimate_spreads, fit_estimator
-from illiquid.models.spread_model import fit_spread_model
 
 PARAMS = TrustParams(noise_var=100.0, drift_var_per_day=4.0)
 

@@ -115,12 +115,14 @@ def load_bonds(path: Path, problems: list[Problem]) -> pd.DataFrame:
     df["issue_size"] = _to_number(df["issue_size"])
 
     df = _drop(df, (df["bond_id"] == "") | (df["issuer_id"] == ""), "empty bond_id or issuer_id", file, problems)
-    df = _drop(df, df["issue_date"].isna() | df["maturity_date"].isna(), "date is missing or not YYYY-MM-DD", file, problems)
+    missing_date = df["issue_date"].isna() | df["maturity_date"].isna()
+    df = _drop(df, missing_date, "date is missing or not YYYY-MM-DD", file, problems)
     df = _drop(df, df["maturity_date"] <= df["issue_date"], "maturity_date is not after issue_date", file, problems)
     df = _drop(df, df["coupon_rate"].isna() | (df["coupon_rate"] < 0), "coupon_rate is missing or negative", file, problems)
     df = _drop(df, df["coupon_rate"] >= 1, "coupon_rate looks like a percent; use decimals (0.085, not 8.5)", file, problems)
     df = _drop(df, ~df["frequency"].isin(ALLOWED_FREQUENCIES), f"frequency must be one of {ALLOWED_FREQUENCIES}", file, problems)
-    df = _drop(df, ~df["day_count"].isin(SUPPORTED_CONVENTIONS), f"day_count must be one of {SUPPORTED_CONVENTIONS}", file, problems)
+    df = _drop(df, ~df["day_count"].isin(SUPPORTED_CONVENTIONS),
+               f"day_count must be one of {SUPPORTED_CONVENTIONS}", file, problems)
     df = _drop(df, ~df["rating"].isin(RATING_SCALE), "rating is not on the AAA..D scale", file, problems)
     df = _drop(df, ~df["seniority"].isin(SENIORITIES), f"seniority must be one of {SENIORITIES}", file, problems)
     df = _drop(df, df["sector"] == "", "sector is empty", file, problems)
@@ -165,11 +167,13 @@ def load_curve(path: Path, problems: list[Problem]) -> pd.DataFrame:
     df["zero_rate"] = _to_number(df["zero_rate"])
 
     df = _drop(df, df["date"].isna(), "date is missing or not YYYY-MM-DD", file, problems)
-    df = _drop(df, df["tenor_years"].isna() | (df["tenor_years"] <= 0), "tenor_years is missing or not positive", file, problems)
+    bad_tenor = df["tenor_years"].isna() | (df["tenor_years"] <= 0)
+    df = _drop(df, bad_tenor, "tenor_years is missing or not positive", file, problems)
     # Rates are decimals; |rate| >= 0.5 (50%) is almost certainly a percent typo.
     df = _drop(df, df["zero_rate"].isna() | (df["zero_rate"].abs() >= 0.5),
                "zero_rate is missing or not a decimal (0.07, not 7)", file, problems)
-    df = _drop(df, df.duplicated(["date", "tenor_years"], keep="first"), "duplicate date + tenor (first one kept)", file, problems)
+    duplicate = df.duplicated(["date", "tenor_years"], keep="first")
+    df = _drop(df, duplicate, "duplicate date + tenor (first one kept)", file, problems)
 
     points_per_date = df.groupby("date")["date"].transform("size")
     df = _drop(df, points_per_date < MIN_POINTS, f"date has fewer than {MIN_POINTS} curve points", file, problems)

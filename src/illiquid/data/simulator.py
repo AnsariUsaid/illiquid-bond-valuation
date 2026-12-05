@@ -189,7 +189,7 @@ def simulate_market(cfg: SimulationConfig = SimulationConfig()) -> SimulatedMark
     trades_happen = rng.random((len(bonds), cfg.n_days)) < daily_rate[:, None]
 
     trade_rows = []
-    for b, d in zip(*np.nonzero(trades_happen)):
+    for b, d in zip(*np.nonzero(trades_happen), strict=True):
         if not is_alive(b, d):
             continue
         quantity = max(1, round(float(rng.lognormal(np.log(10), 1.0))))

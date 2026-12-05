@@ -21,6 +21,7 @@ import pickle
 import threading
 import uuid
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -157,9 +158,9 @@ def _run_job(job: dict, folder: Path, as_of: str | None, dataset: str) -> None:
 async def start_run(
     source: str = Form("sample"),
     as_of: str = Form(""),
-    bonds: UploadFile | None = File(None),
-    trades: UploadFile | None = File(None),
-    riskfree_curve: UploadFile | None = File(None),
+    bonds: Annotated[UploadFile | None, File()] = None,
+    trades: Annotated[UploadFile | None, File()] = None,
+    riskfree_curve: Annotated[UploadFile | None, File()] = None,
 ):
     if any(j["phase"] == "running" for j in JOBS.values()):
         raise HTTPException(status_code=409, detail="a run is already in progress")

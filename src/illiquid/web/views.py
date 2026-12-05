@@ -159,8 +159,8 @@ def bond_detail(result, bond_id: str, history: pd.DataFrame) -> dict:
         "spread_bps": num(r["spread_bps"], 1),
         "calibrated": bool(r["calibrated"]),
         "levels": [
-            {"level": level_name(l), "low": num(r[f"price_low_{level_name(l)}"], 3), "high": num(r[f"price_high_{level_name(l)}"], 3)}
-            for l in LEVELS
+            {"level": name, "low": num(r[f"price_low_{name}"], 3), "high": num(r[f"price_high_{name}"], 3)}
+            for name in (level_name(level) for level in LEVELS)
         ],
         "build": {
             "model_price": num(prices[0], 3), "model_bps": num(model_bps, 1),

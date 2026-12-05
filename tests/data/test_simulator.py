@@ -6,7 +6,12 @@ import pytest
 
 from illiquid.curves import fit_curve_history
 from illiquid.data import load_market
-from illiquid.data.simulator import RATING_LEVEL_BPS, SimulationConfig, simulate_market, write_market
+from illiquid.data.simulator import (
+    RATING_LEVEL_BPS,
+    SimulationConfig,
+    simulate_market,
+    write_market,
+)
 
 SMALL = SimulationConfig(seed=7, n_issuers=25, n_bonds=80, n_days=80)
 

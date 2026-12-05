@@ -48,7 +48,7 @@ def coupon_period(bond: Bond, settle: date) -> tuple[date, date]:
     """
     _check_settle(bond, settle)
     dates = coupon_schedule(bond.issue_date, bond.maturity_date, bond.frequency)
-    for start, end in zip(dates, dates[1:]):
+    for start, end in zip(dates, dates[1:], strict=False):  # consecutive pairs
         if start <= settle < end:
             return start, end
     raise AssertionError("unreachable: settle was checked to be before maturity")
@@ -76,7 +76,7 @@ def cash_flows(bond: Bond, settle: date) -> list[tuple[date, float]]:
     _check_settle(bond, settle)
     dates = coupon_schedule(bond.issue_date, bond.maturity_date, bond.frequency)
     flows = []
-    for start, end in zip(dates, dates[1:]):
+    for start, end in zip(dates, dates[1:], strict=False):  # consecutive pairs
         if end <= settle:
             continue
         amount = _coupon_amount(bond, start, end)

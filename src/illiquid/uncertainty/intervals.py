@@ -48,7 +48,7 @@ def add_price_ranges(
         out[f"spread_high_{name}"] = out["spread_bps"] + multipliers[level] * out["trade_sd_bps"]
 
     # Price the guess and every range end in one call per bond.
-    spread_columns = ["spread_bps"] + [f"spread_{side}_{level_name(l)}" for l in levels for side in ("low", "high")]
+    spread_columns = ["spread_bps"] + [f"spread_{side}_{level_name(level)}" for level in levels for side in ("low", "high")]
     prices = []
     for row in out[["bond_id"] + spread_columns].itertuples(index=False):
         spreads_decimal = np.array(row[1:], dtype=float) / 10_000

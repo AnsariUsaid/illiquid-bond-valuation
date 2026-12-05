@@ -6,7 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from illiquid.bonds import Bond, clean_prices_from_zspreads, dirty_price_from_zspread, accrued_interest
+from illiquid.bonds import (
+    Bond,
+    accrued_interest,
+    clean_prices_from_zspreads,
+    dirty_price_from_zspread,
+)
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 from illiquid.uncertainty import AdaptiveConformalCalibrator
 from illiquid.uncertainty.intervals import add_price_ranges, mistake_score

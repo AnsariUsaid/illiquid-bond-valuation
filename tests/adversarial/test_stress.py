@@ -32,7 +32,7 @@ def check_valuations(valuations, bonds, value_date):
     assert np.isfinite(v["price"]).all() and (v["price"] > 0).all()
     names = [level_name(level) for level in LEVELS]  # 50, 80, 90, 95: narrowest first
     assert (v[f"price_low_{names[0]}"] < v["price"]).all() and (v["price"] < v[f"price_high_{names[0]}"]).all()
-    for narrow, wide in zip(names, names[1:]):
+    for narrow, wide in zip(names, names[1:], strict=False):  # neighbouring levels
         assert (v[f"price_low_{wide}"] <= v[f"price_low_{narrow}"]).all()
         assert (v[f"price_high_{narrow}"] <= v[f"price_high_{wide}"]).all()
 

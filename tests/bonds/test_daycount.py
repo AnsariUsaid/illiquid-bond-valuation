@@ -4,7 +4,13 @@ from datetime import date
 
 import pytest
 
-from illiquid.bonds.daycount import ACT_365F, ACT_ACT_ICMA, THIRTY_360, days_30_360, year_fraction
+from illiquid.bonds.daycount import (
+    ACT_365F,
+    ACT_ACT_ICMA,
+    THIRTY_360,
+    days_30_360,
+    year_fraction,
+)
 
 
 def test_act_365f_counts_leap_day():

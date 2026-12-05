@@ -25,7 +25,9 @@ from illiquid.models.features import make_features
 TRAINING_WINDOW_DAYS = 90   # learn from the last 90 days of trades
 HALF_LIFE_DAYS = 30         # a trade's weight halves every 30 days
 COMPANY_SHRINK_K = 5        # the K in n / (n + K)
-OUTLIER_SIGMAS = 6.0        # a gap beyond 6x the typical error is a suspect (fat-finger) trade; chosen by measurement (4x and 5x also dropped real trades)
+# A gap beyond 6x the typical error is a suspect (fat-finger) trade. Chosen by measurement:
+# 4x and 5x also threw away genuine fat-tailed trades.
+OUTLIER_SIGMAS = 6.0
 MIN_TRAINING_TRADES = 10
 
 

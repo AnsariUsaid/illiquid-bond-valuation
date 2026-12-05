@@ -10,9 +10,8 @@ width     average full width of the range (bps). Narrower is better, but only if
 
 import pandas as pd
 
-from illiquid.uncertainty.groups import GROUPS
-
 from illiquid.uncertainty import LEVELS
+from illiquid.uncertainty.groups import GROUPS
 from illiquid.uncertainty.intervals import level_name
 
 # (lower, upper, name): built from the calibration groups so the two can never disagree.
@@ -23,7 +22,7 @@ STALENESS_BUCKETS = [
 
 
 def _coverage_table(log: pd.DataFrame, levels) -> dict:
-    return {level_name(l): round(float(log[f"inside_{level_name(l)}"].mean()), 4) for l in levels}
+    return {level_name(level): round(float(log[f"inside_{level_name(level)}"].mean()), 4) for level in levels}
 
 
 def _staleness_coverage(log: pd.DataFrame) -> dict:
@@ -59,8 +58,8 @@ def trade_metrics(trade_log: pd.DataFrame, levels=LEVELS) -> dict:
     ranges = {
         "n": int(len(calibrated)),
         "coverage": _coverage_table(calibrated, levels),
-        "mean_width_bps": {level_name(l): round(float(2 * calibrated[f"half_width_bps_{level_name(l)}"].mean()), 2)
-                           for l in levels},
+        "mean_width_bps": {level_name(level): round(float(2 * calibrated[f"half_width_bps_{level_name(level)}"].mean()), 2)
+                           for level in levels},
         "coverage_90_by_staleness": _staleness_coverage(calibrated),
     }
     return {"accuracy": accuracy, "ranges": ranges}
@@ -94,7 +93,8 @@ def summary_text(metrics: dict) -> str:
         f"  Range honesty on {r['n']} trades     promised  actual   avg width (bps)",
     ]
     for name, actual in r["coverage"].items():
-        lines.append(f"    {name}% range                        {name:>3}%   {actual * 100:>5.1f}%   {r['mean_width_bps'][name]:>7.1f}")
+        width = r["mean_width_bps"][name]
+        lines.append(f"    {name}% range                        {name:>3}%   {actual * 100:>5.1f}%   {width:>7.1f}")
     if metrics.get("vs_truth"):
         v = metrics["vs_truth"]
         cov = ", ".join(f"{k}%->{x * 100:.1f}%" for k, x in v["coverage"].items())

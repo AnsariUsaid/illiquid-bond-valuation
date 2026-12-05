@@ -14,7 +14,12 @@ import numpy as np
 import pandas as pd
 
 from illiquid.models.blend import TrustParams, blend, estimate_trust
-from illiquid.models.spread_model import OUTLIER_SIGMAS, TRAINING_WINDOW_DAYS, SpreadModel, fit_spread_model
+from illiquid.models.spread_model import (
+    OUTLIER_SIGMAS,
+    TRAINING_WINDOW_DAYS,
+    SpreadModel,
+    fit_spread_model,
+)
 
 
 @dataclass

@@ -23,7 +23,7 @@ def test_price_build_ends_at_todays_price(web_result, web_history):
     bond_id = web_result.valuations["bond_id"].iloc[0]
     page = views.bond_detail(web_result, bond_id, web_history)
     assert page["build"]["final_price"] == pytest.approx(page["price"], abs=1e-3)
-    levels = {l["level"]: l for l in page["levels"]}
+    levels = {level["level"]: level for level in page["levels"]}
     assert levels["95"]["low"] <= levels["90"]["low"] <= levels["50"]["low"] < page["price"]
 
 
@@ -43,7 +43,7 @@ def test_unknown_bond_raises_keyerror(web_result, web_history):
 
 def test_honesty_page_has_every_section(web_result):
     page = views.honesty(web_result, "sample")
-    assert [l["level"] for l in page["levels"]] == ["50", "80", "90", "95"]
+    assert [level["level"] for level in page["levels"]] == ["50", "80", "90", "95"]
     assert page["by_rating"][-1]["rating"] == "ALL"
     assert page["staleness"] and page["truth"]
     for week in page["rolling"]:
