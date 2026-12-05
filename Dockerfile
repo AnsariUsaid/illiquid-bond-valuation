@@ -20,6 +20,7 @@ RUN uv sync --frozen --no-install-project
 
 COPY src ./src
 COPY tests ./tests
+COPY data/sample ./data/sample
 RUN uv sync --frozen
 
 # The venv is already on PATH, so run directly (no re-sync at start-up).
