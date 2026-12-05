@@ -47,7 +47,10 @@ def estimate_spreads(
     """Spread guess and uncertainty for every bond alive on `value_date`.
 
     Only trades strictly before `value_date` are used.
-    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, trust, spread_bps, sigma_bps
+    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, trust, spread_bps,
+             sigma_bps     unsureness of the fair spread
+             trade_sd_bps  unsureness of where the NEXT TRADE will land = sqrt(sigma^2 + trade noise),
+                           used for the calibrated ranges because trades are what we can check
     """
     alive = bonds[(bonds["issue_date"] <= value_date) & (bonds["maturity_date"] > value_date)].reset_index(drop=True)
     model = estimator.model
@@ -72,4 +75,5 @@ def estimate_spreads(
     out["trust"] = trust
     out["spread_bps"] = guess
     out["sigma_bps"] = np.sqrt(variance)
+    out["trade_sd_bps"] = np.sqrt(variance + estimator.trust.noise_var)
     return out

@@ -1,4 +1,4 @@
-"""Shared test data for the model tests: one small practice market, built once."""
+"""Shared test data: one small practice market, built once per test run."""
 
 import pytest
 

@@ -189,3 +189,15 @@ def zspread_from_dirty_price(bond: Bond, settle: date, zero_rate: ZeroCurve, dir
     if gap(LOWEST_RATE) < 0 or gap(HIGHEST_RATE) > 0:
         raise ValueError(f"no spread between {LOWEST_RATE:.0%} and {HIGHEST_RATE:.0%} gives this price")
     return brentq(gap, LOWEST_RATE, HIGHEST_RATE, xtol=1e-14)
+
+
+def clean_prices_from_zspreads(bond: Bond, settle: date, zero_rate: ZeroCurve, spreads) -> np.ndarray:
+    """Clean prices for several Z-spreads at once (same bond, same day).
+
+    Used to price a guess and both ends of every range in one go, without
+    rebuilding the cash flows for each spread.
+    """
+    times, risk_free_values = _risk_free_values(bond, settle, zero_rate)
+    spreads = np.asarray(spreads, dtype=float)
+    dirty = (risk_free_values[None, :] * np.exp(-spreads[:, None] * times[None, :])).sum(axis=1)
+    return dirty - accrued_interest(bond, settle)
