@@ -9,6 +9,7 @@ Start it with `illiquid serve` (or `make ui`). Routes:
     GET  /api/runs/{run_id}            page 4: live progress of that run
     GET  /api/download/valuations.csv  current valuations
     GET  /api/download/metrics.json    current scorecard
+    GET  /api/sample/{file}            the sample input files, to use as templates
 
 The engine does all the work; this file only moves results between it and the browser.
 A finished run replaces the current results, so every page shows the newest data.
@@ -22,7 +23,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from illiquid.engine import STAGES, round_numbers, run_pipeline
@@ -206,6 +207,14 @@ def download_metrics():
     result, _, _ = _current()
     return Response(json.dumps(result.metrics, indent=2), media_type="application/json",
                     headers={"Content-Disposition": "attachment; filename=metrics.json"})
+
+
+@app.get("/api/sample/{name}")
+def download_sample(name: str):
+    # Only the three input files, by exact name: nothing else on disk can be reached.
+    if name not in INPUT_FILES:
+        raise HTTPException(status_code=404, detail="unknown sample file")
+    return FileResponse(SAMPLE_DIR / name, media_type="text/csv", filename=name)
 
 
 # The built React UI, if present, is served from the same address.

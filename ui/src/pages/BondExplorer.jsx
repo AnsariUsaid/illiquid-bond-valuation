@@ -150,18 +150,17 @@ function TodaysPrice({ d }) {
 function PriceBuild({ d }) {
   const b = d.build;
   const companyRupees = b.with_company_price - b.model_price;
-  const values = [b.model_price, b.with_company_price, b.last_trade_view_price, b.final_price];
-  const low = Math.min(...values) - 0.4;
-  const high = Math.max(...values) + 0.4;
-  const marks = [
-    ['A · MODEL', b.model_price, '50%', 'var(--paper)', 700],
-    ['A+B', b.with_company_price, '50%', 'var(--ink)', 1000],
-    ...(b.has_trade ? [['C · LAST TRADE, TODAY', b.last_trade_view_price, '0', 'var(--paper)', 1200]] : []),
-    ['PRICE', b.final_price, '0', 'var(--blue)', 1500],
+  // One row per step (a small waterfall), so labels never collide even when values are close.
+  const steps = [
+    ['A · MODEL', b.model_price, 'var(--paper)', '50%'],
+    ['A + B · WITH COMPANY', b.with_company_price, 'var(--ink)', '50%'],
+    ...(b.has_trade ? [['C · LAST TRADE, MOVED TO TODAY', b.last_trade_view_price, 'var(--paper)', '0']] : []),
+    ['TODAY\'S PRICE', b.final_price, 'var(--blue)', '0'],
   ];
-  const seg = (x, y, top, color, delay) => (
-    <div data-grow="x" data-delay={delay} style={{ position: 'absolute', top, height: 6, left: at(Math.min(x, y), low, high), width: span(x, y, low, high), background: color }} />
-  );
+  const values = steps.map((step) => step[1]);
+  const pad = Math.max((Math.max(...values) - Math.min(...values)) * 0.25, 0.05);
+  const low = Math.min(...values) - pad;
+  const high = Math.max(...values) + pad;
 
   return (
     <section data-reveal="400" style={{ marginTop: 96 }}>
@@ -223,18 +222,25 @@ function PriceBuild({ d }) {
         </div>
       </div>
 
-      <div style={{ position: 'relative', height: 110, marginTop: 40 }} aria-hidden="true">
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 54, height: 1.5, background: 'var(--ink)' }} />
-        {seg(b.model_price, b.with_company_price, 52, 'var(--ink)', 900)}
-        {seg(b.with_company_price, b.final_price, 52, 'var(--blue)', 1300)}
-        {marks.map(([label, value, radius, color, delay]) => (
-          <div key={label} data-reveal={delay} style={{ position: 'absolute', left: at(value, low, high), top: 0, bottom: 0, width: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <span className="tiny" style={{ whiteSpace: 'nowrap', height: 20 }}>{label}</span>
-            <span style={{ flex: 1, width: 1.5, background: 'var(--ink-35)' }} />
-            <span style={{ position: 'absolute', top: 47, width: 16, height: 16, borderRadius: radius, background: color, border: '2px solid var(--ink)' }} />
-            <span className="mono" style={{ fontSize: 11, fontWeight: 600, height: 20, paddingTop: 4 }}>{fixed(value)}</span>
+      <div style={{ marginTop: 48, display: 'flex', flexDirection: 'column' }} aria-label="The same steps on one price scale">
+        {steps.map(([label, value, color, radius], i) => (
+          <div key={label} style={{ display: 'grid', gridTemplateColumns: '240px minmax(0,1fr) 80px', gap: 16, alignItems: 'center', height: 34, borderBottom: '1px solid var(--ink-14)' }}>
+            <span className="tiny">{label}</span>
+            <div style={{ position: 'relative', height: 34 }}>
+              <div style={{ position: 'absolute', left: 0, right: 0, top: 16, height: 1.5, background: 'var(--ink-14)' }} />
+              {i > 0 && (
+                <div data-grow="x" data-delay={800 + i * 200}
+                  style={{ position: 'absolute', top: 15, height: 4, left: at(Math.min(values[i - 1], value), low, high), width: span(values[i - 1], value, low, high), background: i === steps.length - 1 ? 'var(--blue)' : 'var(--ink)' }} />
+              )}
+              <span data-pop={700 + i * 200}
+                style={{ position: 'absolute', top: 9, left: at(value, low, high), width: 16, height: 16, marginLeft: -8, borderRadius: radius, background: color, border: '2px solid var(--ink)' }} />
+            </div>
+            <span className="mono" style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{fixed(value, 3)}</span>
           </div>
         ))}
+        <div className="tiny" style={{ display: 'grid', gridTemplateColumns: '240px minmax(0,1fr) 80px', gap: 16, paddingTop: 6 }}>
+          <span /><span style={{ display: 'flex', justifyContent: 'space-between' }}><span>{fixed(low)}</span><span>₹ PER 100</span><span>{fixed(high)}</span></span><span />
+        </div>
       </div>
     </section>
   );

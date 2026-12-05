@@ -17,6 +17,11 @@ test:             ## Run the whole test suite (including the web API tests)
 	uv sync --frozen --all-groups
 	uv run --frozen --all-groups pytest
 
+ui:               ## Build the web UI and open it on http://localhost:8000 (needs Node 20+)
+	uv sync --frozen --all-groups
+	cd ui && npm ci --no-audit --no-fund && npm run build
+	uv run --frozen --all-groups illiquid serve
+
 docker-build:     ## Build the container image
 	docker build -t $(IMAGE) .
 
@@ -27,4 +32,4 @@ docker-test: docker-build  ## Build and run the test suite inside the container
 	docker run --rm $(IMAGE) pytest
 
 clean:            ## Remove caches and generated output
-	rm -rf .venv .pytest_cache .hypothesis out reports
+	rm -rf .venv .pytest_cache .hypothesis out reports ui/dist ui/node_modules

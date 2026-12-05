@@ -63,3 +63,27 @@ def test_cache_key_changes_when_engine_code_changes(tmp_path, monkeypatch, web_d
     (code / "engine.py").write_text("# a different engine")
     monkeypatch.setattr(web_app, "CODE_DIR", code)
     assert web_app._fingerprint(web_data_dir) != before
+
+
+def test_sample_files_download_and_nothing_else(client):
+    assert client.get("/api/sample/bonds.csv").text.startswith("bond_id,")
+    assert client.get("/api/sample/truth.csv").status_code == 404
+    assert client.get("/api/sample/..%2Fpyproject.toml").status_code == 404
+
+
+def test_bad_upload_reports_the_engine_error_and_keeps_old_results(client, web_data_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(web_app, "WORK_DIR", tmp_path)
+    bad_bonds = (web_data_dir / "bonds.csv").read_text().replace("coupon_rate", "coupon")  # required column missing
+    files = {
+        "bonds": ("bonds.csv", bad_bonds.encode()),
+        "trades": ("trades.csv", (web_data_dir / "trades.csv").read_bytes()),
+        "riskfree_curve": ("riskfree_curve.csv", (web_data_dir / "riskfree_curve.csv").read_bytes()),
+    }
+    job = client.post("/api/runs", data={"source": "upload"}, files=files).json()
+    deadline = time.time() + 30
+    while job["phase"] == "running" and time.time() < deadline:
+        time.sleep(0.2)
+        job = client.get(f"/api/runs/{job['id']}").json()
+    assert job["phase"] == "error"
+    assert "coupon_rate" in job["error"]
+    assert client.get("/api/overview").json()["dataset"] == "sample"  # nothing was replaced
