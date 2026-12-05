@@ -1,15 +1,35 @@
 """Command-line entry point.
 
-    illiquid                      show a short status message
+    illiquid run [--data-dir DIR] [--out DIR] [--as-of YYYY-MM-DD]
+                                  backtest + scorecard + today's valuations (`make run`)
     illiquid simulate --out DIR   generate a practice market into DIR
     illiquid check DIR            load and check the input files in DIR
-
-`make run` will grow into: load data -> fit -> value bonds -> write results.
 """
 
 import argparse
+import time
 
 from illiquid import __version__
+
+
+def _run(args: argparse.Namespace) -> None:
+    from illiquid.engine import run_pipeline, write_outputs
+    from illiquid.evaluation.metrics import summary_text
+
+    started = time.time()
+    print(f"illiquid v{__version__}: valuing bonds from {args.data_dir} ...")
+    result = run_pipeline(args.data_dir, args.as_of)
+    paths = write_outputs(result, args.out)
+    run = result.metrics["run"]
+
+    print(result.data_report)
+    print(f"Valued {run['bonds_valued']} bonds on {run['value_date']} using {run['trades_used']} trades.\n")
+    print(summary_text(result.metrics))
+    print("\nSample of today's valuations (90% price range):")
+    sample = result.valuations[["bond_id", "rating", "price", "price_low_90", "price_high_90", "days_since_trade"]]
+    print(sample.head(8).round(3).to_string(index=False))
+    print(f"\nWrote: {', '.join(str(p) for p in paths)}")
+    print(f"Done in {time.time() - started:.1f} s.")
 
 
 def _simulate(args: argparse.Namespace) -> None:
@@ -38,6 +58,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="illiquid", description="Valuation engine for rarely traded bonds.")
     commands = parser.add_subparsers(dest="command")
 
+    run = commands.add_parser("run", help="backtest, scorecard and today's valuations")
+    run.add_argument("--data-dir", default="data/sample", help="folder with bonds.csv, trades.csv, riskfree_curve.csv")
+    run.add_argument("--out", default="out", help="folder to write valuations.csv, predictions.csv, metrics.json")
+    run.add_argument("--as-of", default=None, help="value bonds on this date (YYYY-MM-DD) using only earlier data")
+    run.set_defaults(handler=_run)
+
     simulate = commands.add_parser("simulate", help="generate a practice market")
     simulate.add_argument("--out", default="data/sample", help="folder to write the CSV files into")
     simulate.add_argument("--seed", type=int, default=42, help="random seed (same seed = same market)")
@@ -49,7 +75,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     if args.command is None:
-        print(f"illiquid v{__version__}: skeleton is working.")
+        print(f"illiquid v{__version__}. Try: illiquid run   (or illiquid --help)")
         return
     args.handler(args)
 

@@ -10,8 +10,8 @@ install:          ## Install the exact locked dependencies into .venv
 data: install     ## Regenerate the sample practice market in data/sample (seed 42)
 	uv run --frozen illiquid simulate --out data/sample --seed 42
 
-run: install      ## Run the full pipeline end to end on the sample data
-	uv run --frozen illiquid
+run: install      ## Run the full pipeline end to end on the sample data (writes out/)
+	uv run --frozen illiquid run
 
 test: install     ## Run the whole test suite
 	uv run --frozen pytest

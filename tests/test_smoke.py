@@ -10,7 +10,7 @@ def test_package_has_version():
 
 def test_cli_runs(capsys):
     main([])
-    assert "skeleton is working" in capsys.readouterr().out
+    assert "illiquid run" in capsys.readouterr().out
 
 
 def test_check_command_reads_sample_data(capsys):
