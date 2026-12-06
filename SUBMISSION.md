@@ -64,12 +64,16 @@ Environment: Apple M1 (8 cores, 8 GB), Python 3.12, 2 training threads. Data: pr
 **At 10× data**, the replay dominates. **Remediation:** value only bonds that trade that day, cache cash-flow schedules, parallelise days between refits; in production, persist calibrator and trust state and run incrementally.
 
 ## 8. AI Assistance Audit Log (Mandatory)
-**Tools:** Claude Code (Anthropic Claude models) for design, code, tests and review.
+**Tools:** Claude Code (Anthropic Claude models) for code and tests.
 
-1. **Honest on average, dishonest by group.**
-   - *What happened:* the AI-designed single calibrator hit 90.3% overall, but a UI panel showed 92.0% for bonds traded within 7 days and 83.3% beyond 90.
-   - *Diagnosis:* misses grow 54% with staleness, unsureness only 4%; one multiplier fixes only the average.
-   - *Fix:* one calibrator per group. Each group now sits at 89.9–90.9%; a per-group test guards it.
-2. **"Trust fades with age" was false.**
-   - *What happened:* the AI's blend fitted drift on in-sample gaps the model had already absorbed, so trust was about 0.42 at every age.
-   - *Fix:* trust is learned out of sample, and is *higher* for stale bonds (0.20 fresh vs 0.54–0.62 stale), because fresh trades already sit in the training window.
+**Flaw: honest on average, dishonest by group.**
+- *What happened:* the AI-built calibrator used one shared (marginal conformal) multiplier. The aggregate test passed: 90.3% coverage on 7,357 unseen trades. Building a UI panel, I split them by days since last trade:
+
+| 90% coverage | 0–7 days | 8–30 days | 31–90 days | 90+ / never |
+|---|---|---|---|---|
+| Before | 92.0% | 91.3% | 86.6% | 83.3% |
+| After | 90.0% | 90.2% | 90.3% | 90.7% |
+
+- *Diagnosis:* median misses grew from 12.4 to 19.1 bp with staleness, but estimated unsureness only from 20.5 to 21.3 bp. One multiplier can fix the average, not the shape.
+- *Fix:* Mondrian (group-conditional) conformal: a separate self-correcting multiplier per staleness group, plus a per-group regression test.
+- *Lesson:* AI logic can be valid and pass aggregate tests yet mislead on subsets; validate per group.
