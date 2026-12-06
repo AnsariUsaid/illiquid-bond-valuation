@@ -17,6 +17,7 @@ A finished run replaces the current results, so every page shows the newest data
 
 import hashlib
 import json
+import os
 import pickle
 import threading
 import uuid
@@ -57,6 +58,7 @@ class Store:
 
 STORE = Store()
 JOBS: dict[str, dict] = {}
+JOBS_LOCK = threading.Lock()  # guards JOBS: two uploads arriving together must not both start
 
 
 CODE_DIR = Path(__file__).resolve().parents[1]  # the illiquid package
@@ -86,7 +88,11 @@ def load_sample() -> None:
         result = pickle.loads(cache.read_bytes())  # our own file, written below
     else:
         result = run_pipeline(SAMPLE_DIR)
-        cache.write_bytes(pickle.dumps(result))
+        # Write to a temporary file, then rename: a crash mid-write must never leave a
+        # half-written cache that breaks every later start. (A rename is all-or-nothing.)
+        partial = cache.with_suffix(".tmp")
+        partial.write_bytes(pickle.dumps(result))
+        os.replace(partial, cache)
     STORE.set(result, "sample")
 
 
@@ -135,23 +141,26 @@ def _progress(stage: int, replay_fraction: float) -> float:
 
 def _run_job(job: dict, folder: Path, as_of: str | None, dataset: str) -> None:
     def on_stage(i, _name):
-        job["stage"] = i
-        job["progress"] = _progress(i, 0.0)
+        with JOBS_LOCK:
+            job.update(stage=i, progress=_progress(i, 0.0))
 
     def on_progress(fraction):
-        job["progress"] = _progress(3, fraction)
+        with JOBS_LOCK:
+            job["progress"] = _progress(3, fraction)
 
     try:
         result = run_pipeline(folder, as_of, on_stage=on_stage, on_progress=on_progress)
         STORE.set(result, dataset)
-        job.update(
-            phase="done", progress=1.0, stage=len(STAGES),
-            bonds_valued=result.metrics["run"]["bonds_valued"],
-            problems=[{"file": p.file, "line": p.line, "reason": p.reason} for p in result.market.problems[:50]],
-            problem_count=len(result.market.problems),
-        )
+        with JOBS_LOCK:
+            job.update(
+                phase="done", progress=1.0, stage=len(STAGES),
+                bonds_valued=result.metrics["run"]["bonds_valued"],
+                problems=[{"file": p.file, "line": p.line, "reason": p.reason} for p in result.market.problems[:50]],
+                problem_count=len(result.market.problems),
+            )
     except Exception as error:  # report any failure to the page instead of crashing the server
-        job.update(phase="error", error=str(error))
+        with JOBS_LOCK:
+            job.update(phase="error", error=str(error))
 
 
 @app.post("/api/runs")
@@ -162,37 +171,48 @@ async def start_run(
     trades: Annotated[UploadFile | None, File()] = None,
     riskfree_curve: Annotated[UploadFile | None, File()] = None,
 ):
-    if any(j["phase"] == "running" for j in JOBS.values()):
-        raise HTTPException(status_code=409, detail="a run is already in progress")
-
-    run_id = uuid.uuid4().hex[:12]
+    if source not in ("sample", "upload"):
+        raise HTTPException(status_code=400, detail="source must be 'sample' or 'upload'")
     if source == "upload":
-        uploads = {"bonds.csv": bonds, "trades.csv": trades, "riskfree_curve.csv": riskfree_curve}
-        missing = [name for name, f in uploads.items() if f is None]
+        missing = [name for name, f in [("bonds.csv", bonds), ("trades.csv", trades),
+                                        ("riskfree_curve.csv", riskfree_curve)] if f is None]
         if missing:
             raise HTTPException(status_code=400, detail=f"missing file(s): {', '.join(missing)}")
-        folder = WORK_DIR / "uploads" / run_id
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, f in uploads.items():
-            (folder / name).write_bytes(await f.read())
-        dataset = "yours"
-    elif source == "sample":
-        folder, dataset = SAMPLE_DIR, "sample"
-    else:
-        raise HTTPException(status_code=400, detail="source must be 'sample' or 'upload'")
 
+    # Reserve the job slot BEFORE reading the uploads (reading waits on the network, and a
+    # second upload could slip in during that wait if we checked first and reserved later).
+    run_id = uuid.uuid4().hex[:12]
     job = {"id": run_id, "phase": "running", "stage": 0, "stages": STAGES, "progress": 0.0,
-           "dataset": dataset, "error": None}
-    JOBS[run_id] = job
-    threading.Thread(target=_run_job, args=(job, folder, as_of or None, dataset), daemon=True).start()
-    return job
+           "dataset": "yours" if source == "upload" else "sample", "error": None}
+    with JOBS_LOCK:
+        if any(j["phase"] == "running" for j in JOBS.values()):
+            raise HTTPException(status_code=409, detail="a run is already in progress")
+        JOBS[run_id] = job
+
+    if source == "upload":
+        uploads = {"bonds.csv": bonds, "trades.csv": trades, "riskfree_curve.csv": riskfree_curve}
+        folder = WORK_DIR / "uploads" / run_id
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, f in uploads.items():
+                (folder / name).write_bytes(await f.read())
+        except Exception as error:
+            with JOBS_LOCK:
+                job.update(phase="error", error=f"could not save the upload: {error}")
+            raise HTTPException(status_code=400, detail=job["error"]) from None
+    else:
+        folder = SAMPLE_DIR
+
+    threading.Thread(target=_run_job, args=(job, folder, as_of or None, job["dataset"]), daemon=True).start()
+    return get_run(run_id)
 
 
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: str):
-    if run_id not in JOBS:
-        raise HTTPException(status_code=404, detail="no such run")
-    return JOBS[run_id]
+    with JOBS_LOCK:  # a copy, taken under the lock: the run's thread keeps changing the original
+        if run_id not in JOBS:
+            raise HTTPException(status_code=404, detail="no such run")
+        return dict(JOBS[run_id])
 
 
 @app.get("/api/download/valuations.csv")

@@ -1,6 +1,5 @@
 // Page 04: run the real engine on the sample or on your own three CSV files, with live progress.
 import { useEffect, useRef, useState } from 'react';
-import { fetchRun, startRun } from '../api.js';
 import { PAGES } from '../constants.js';
 import { thousands } from '../format.js';
 import { useIntro } from '../motion.js';
@@ -48,7 +47,9 @@ function FileSlot({ index, slot, sample, file, locked, onPick, rows }) {
 }
 
 function StatusPanel({ job, error, elapsed, go }) {
-  const phase = error ? 'error' : job ? job.phase : 'idle';
+  // A run that could not start has no job: show its error. A hiccup while checking on a
+  // running job keeps showing progress, because the check is simply tried again.
+  const phase = job ? job.phase : error ? 'error' : 'idle';
   const label = { idle: 'IDLE', running: 'RUNNING', done: 'COMPLETE', error: 'STOPPED' }[phase];
 
   return (
@@ -132,7 +133,7 @@ function StatusPanel({ job, error, elapsed, go }) {
       {phase === 'error' && (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 20 }}>
           <span className="huge" style={{ fontSize: 110, lineHeight: 0.8, fontStretch: '62%', color: 'var(--blue-light)' }}>COULD<br />NOT RUN</span>
-          <span className="mono" style={{ fontSize: 13, lineHeight: 1.6, padding: 16, border: '1px solid oklch(1 0 0 / 0.25)' }}>{error || job.error}</span>
+          <span className="mono" style={{ fontSize: 13, lineHeight: 1.6, padding: 16, border: '1px solid oklch(1 0 0 / 0.25)' }}>{job ? job.error : error}</span>
           <span style={{ fontSize: 15, lineHeight: 1.5, opacity: 0.8 }}>Nothing was changed: every page still shows the previous results. Fix the file and run again.</span>
         </div>
       )}
@@ -140,49 +141,34 @@ function StatusPanel({ job, error, elapsed, go }) {
   );
 }
 
-export default function RunPage({ overview, go, onFinished }) {
+/**
+ * The run itself (job, polling, errors) lives in App, not here: leaving this page mid-run
+ * used to stop the polling, so the finished result never reached the other pages.
+ */
+export default function RunPage({ overview, go, job, error, startedAt, startRun }) {
   const ref = useRef(null);
   useIntro(ref, []);
 
   const [source, setSource] = useState('sample');
   const [files, setFiles] = useState({});
   const [asOf, setAsOf] = useState('');
-  const [job, setJob] = useState(null);
-  const [error, setError] = useState(null);
-  const [startedAt, setStartedAt] = useState(null);
   const [now, setNow] = useState(Date.now());
 
   const running = job && job.phase === 'running';
   const ready = source === 'sample' || SLOTS.every((s) => files[s.key]);
   const elapsed = startedAt ? (now - startedAt) / 1000 : 0;
 
-  // While a run is going, ask the API for its progress twice a second.
+  // Tick the clock while a run is going, for the "seconds left" estimate.
   useEffect(() => {
     if (!running) return undefined;
-    const timer = setInterval(async () => {
-      setNow(Date.now());
-      try {
-        const latest = await fetchRun(job.id);
-        setJob(latest);
-        if (latest.phase === 'done') onFinished();
-      } catch (e) {
-        setError(e.message);
-      }
-    }, 500);
+    const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
-  }, [running, job && job.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running]);
 
-  async function run() {
+  function run() {
     if (!ready || running) return;
-    setError(null);
-    setStartedAt(Date.now());
     setNow(Date.now());
-    try {
-      setJob(await startRun({ source, asOf, files }));
-    } catch (e) {
-      setJob(null);
-      setError(e.message);
-    }
+    startRun({ source, asOf, files });
   }
 
   const sampleRows = { bonds: overview.dataset === 'sample' ? overview.bonds_in_file : null, trades: null, riskfree_curve: null };

@@ -359,8 +359,15 @@ export default function BondExplorer({ bonds, bondId, pickBond, version }) {
   const ref = useRef(null);
 
   useEffect(() => {
+    // If you click a second bond before the first one loads, the first answer must not win.
+    let live = true;
     setError(null);
-    fetchBond(bondId).then(setDetail).catch((e) => setError(e.message));
+    fetchBond(bondId)
+      .then((d) => live && setDetail(d))
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
   }, [bondId, version]);
   useIntro(ref, [detail]);
 

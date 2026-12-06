@@ -1,6 +1,6 @@
 // The app shell: header, page wipe, and the data every page shares.
 import { useEffect, useRef, useState } from 'react';
-import { fetchHonesty, fetchOverview } from './api.js';
+import { fetchHonesty, fetchOverview, fetchRun, startRun as postRun } from './api.js';
 import { wipe } from './motion.js';
 import Header from './components/Header.jsx';
 import Overview from './pages/Overview.jsx';
@@ -26,6 +26,51 @@ export default function App() {
   const [version, setVersion] = useState(0); // goes up after each run, so every page reloads its data
   const wipeRef = useRef(null);
   const busy = useRef(false);
+
+  // The current run. Kept here (not on the Run page) so it keeps going while you look at
+  // other pages, and every page reloads when it finishes.
+  const [job, setJob] = useState(null);
+  const [runError, setRunError] = useState(null);
+  const [startedAt, setStartedAt] = useState(null);
+
+  async function startRun(params) {
+    setRunError(null);
+    setStartedAt(Date.now());
+    try {
+      setJob(await postRun(params));
+    } catch (e) {
+      setJob(null);
+      setRunError(e.message);
+    }
+  }
+
+  // While a run is going, ask for its progress: one request at a time (each waits for the
+  // previous answer), so a slow reply can never arrive after a newer one.
+  const runId = job && job.phase === 'running' ? job.id : null;
+  useEffect(() => {
+    if (!runId) return undefined;
+    let stopped = false;
+    let timer = null;
+    async function poll() {
+      try {
+        const latest = await fetchRun(runId);
+        if (stopped) return;
+        setJob(latest);
+        setRunError(null); // a later good answer clears an earlier hiccup
+        if (latest.phase === 'done') setVersion((v) => v + 1); // runs once: polling stops here
+        if (latest.phase !== 'running') return;
+      } catch (e) {
+        if (stopped) return;
+        setRunError(e.message);
+      }
+      timer = setTimeout(poll, 500);
+    }
+    timer = setTimeout(poll, 500);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [runId]);
 
   useEffect(() => {
     Promise.all([fetchOverview(), fetchHonesty()])
@@ -95,7 +140,7 @@ export default function App() {
       {page === 0 && <Overview data={overview} openBond={(id) => go(1, id)} openProof={() => go(2)} />}
       {page === 1 && <BondExplorer bonds={overview.bonds} bondId={bondId} pickBond={setBondId} valueDate={overview.value_date} version={version} />}
       {page === 2 && <RangeHonesty data={honesty} goRun={() => go(3)} />}
-      {page === 3 && <RunPage overview={overview} go={go} onFinished={() => setVersion((v) => v + 1)} />}
+      {page === 3 && <RunPage overview={overview} go={go} job={job} error={runError} startedAt={startedAt} startRun={startRun} />}
     </div>
   );
 }

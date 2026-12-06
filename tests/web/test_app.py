@@ -106,3 +106,13 @@ def test_every_page_works_when_no_range_is_calibrated_yet(tmp_path):
     assert client.get("/api/download/metrics.json").status_code == 200
     bond_id = result.valuations["bond_id"].iloc[0]
     assert client.get(f"/api/bonds/{bond_id}").status_code == 200
+
+
+def test_a_second_run_is_refused_while_one_is_running(client):
+    # The slot is checked and reserved under one lock, so two runs can never both start.
+    with web_app.JOBS_LOCK:
+        web_app.JOBS["busy"] = {"id": "busy", "phase": "running"}
+    assert client.post("/api/runs", data={"source": "sample"}).status_code == 409
+    snapshot = web_app.get_run("busy")
+    snapshot["phase"] = "changed"  # get_run hands out a copy, never the live job another thread edits
+    assert web_app.JOBS["busy"]["phase"] == "running"
