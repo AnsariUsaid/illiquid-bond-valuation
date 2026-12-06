@@ -12,7 +12,8 @@ make docker-run
 ```
 
 Needs only Docker. It builds the image (pinned Python, pinned uv, locked dependencies) and runs
-the whole pipeline on the sample data. About 1 to 2 minutes for a first build, then about 45 s for the run.
+the whole pipeline on the sample data. Measured from a fresh clone (Apple M1, Docker with 8 CPUs and 4 GB):
+about 70 s to build without cache (Python base image already downloaded) and 60 s to run, 2 min 13 s in total.
 
 Without Docker (needs [uv](https://docs.astral.sh/uv/); it fetches Python 3.12 by itself):
 
@@ -21,7 +22,8 @@ make run
 ```
 
 Both print a scorecard and write three files to `out/`. On the sample data (seed 42, Apple M1,
-8 cores, 8 GB RAM) `make run` takes about 50 s.
+8 cores, 8 GB RAM) the run takes about 50 s. The very first `make run` also installs the
+dependencies, about 50 s more.
 
 ## What you get
 
