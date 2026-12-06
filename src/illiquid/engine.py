@@ -146,5 +146,6 @@ def write_outputs(result: RunResult, out_dir: str | Path) -> list[Path]:
     paths = [out / "valuations.csv", out / "predictions.csv", out / "metrics.json"]
     round_numbers(result.valuations).to_csv(paths[0], index=False, date_format="%Y-%m-%d")
     round_numbers(result.backtest.trade_log).to_csv(paths[1], index=False, date_format="%Y-%m-%d")
-    paths[2].write_text(json.dumps(result.metrics, indent=2))
+    # allow_nan=False: a NaN would make the file invalid JSON, so fail loudly instead.
+    paths[2].write_text(json.dumps(result.metrics, indent=2, allow_nan=False))
     return paths

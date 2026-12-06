@@ -87,3 +87,22 @@ def test_bad_upload_reports_the_engine_error_and_keeps_old_results(client, web_d
     assert job["phase"] == "error"
     assert "coupon_rate" in job["error"]
     assert client.get("/api/overview").json()["dataset"] == "sample"  # nothing was replaced
+
+
+def test_every_page_works_when_no_range_is_calibrated_yet(tmp_path):
+    # A tiny upload with too little history: every coverage number is "no data" (null).
+    # This used to return 500 on /api/overview and /api/honesty and lock the UI.
+    from illiquid.data.simulator import SimulationConfig, simulate_market, write_market
+    from illiquid.engine import run_pipeline
+
+    write_market(simulate_market(SimulationConfig(seed=1, n_issuers=8, n_bonds=20, n_days=25)), tmp_path)
+    result = run_pipeline(tmp_path)
+    web_app.STORE.set(result, "upload")
+    client = TestClient(web_app.app)
+    overview = client.get("/api/overview")
+    assert overview.status_code == 200
+    assert overview.json()["coverage_90"]["actual"] is None
+    assert client.get("/api/honesty").status_code == 200
+    assert client.get("/api/download/metrics.json").status_code == 200
+    bond_id = result.valuations["bond_id"].iloc[0]
+    assert client.get(f"/api/bonds/{bond_id}").status_code == 200

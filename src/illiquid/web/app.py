@@ -206,7 +206,7 @@ def download_valuations():
 @app.get("/api/download/metrics.json")
 def download_metrics():
     result, _, _ = _current()
-    return Response(json.dumps(result.metrics, indent=2), media_type="application/json",
+    return Response(json.dumps(result.metrics, indent=2, allow_nan=False), media_type="application/json",
                     headers={"Content-Disposition": "attachment; filename=metrics.json"})
 
 

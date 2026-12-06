@@ -22,6 +22,15 @@ function SectionTitle({ letter, title, headline, note }) {
   );
 }
 
+/** Shown instead of a chart when a small or short upload has too little history to draw it. */
+function NotEnoughData({ what }) {
+  return (
+    <div style={{ marginTop: 36, padding: 28, border: '1.5px dashed var(--ink-35)', fontSize: 16, lineHeight: 1.4 }}>
+      Not enough history yet to show {what}. Ranges start counting once each group has seen enough of its own mistakes.
+    </div>
+  );
+}
+
 function PromisedVsActual({ levels }) {
   const ticks = [40, 50, 60, 70, 80, 90, 100];
   const y = (v) => `${((v - 40) / 60) * 100}%`;
@@ -42,12 +51,12 @@ function PromisedVsActual({ levels }) {
           </svg>
           {levels.map((l, i) => {
             const promised = l.promised * 100;
-            const actual = l.actual * 100;
+            const actual = l.actual == null ? 0 : l.actual * 100; // null: no calibrated trade yet
             return (
               <div key={l.level} style={{ position: 'absolute', bottom: 0, left: y(promised), width: 48, marginLeft: -24, height: '100%' }}>
                 <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: y(promised), border: '1.5px dashed var(--ink)' }} />
                 <div data-grow="y" data-delay={1000 + i * 180} style={{ position: 'absolute', bottom: 0, left: 7, right: 7, height: y(actual), background: 'var(--blue)' }} />
-                <div data-reveal={1900 + i * 180} className="huge blue" style={{ position: 'absolute', left: '50%', bottom: y(actual), transform: 'translate(-50%,-14px)', fontSize: 22, fontStretch: '70%', letterSpacing: 0, whiteSpace: 'nowrap' }}>{fixed(actual, 1)}</div>
+                <div data-reveal={1900 + i * 180} className="huge blue" style={{ position: 'absolute', left: '50%', bottom: y(actual), transform: 'translate(-50%,-14px)', fontSize: 22, fontStretch: '70%', letterSpacing: 0, whiteSpace: 'nowrap' }}>{l.actual == null ? '—' : fixed(actual, 1)}</div>
                 <div className="huge" style={{ position: 'absolute', left: '50%', top: '100%', transform: 'translateX(-50%)', paddingTop: 8, fontSize: 18, fontStretch: '62%', letterSpacing: 0 }}>{l.level}%</div>
               </div>
             );
@@ -62,8 +71,9 @@ function PromisedVsActual({ levels }) {
   );
 }
 
-function MissByRating({ rows }) {
-  const top = Math.max(...rows.map((r) => Math.max(r.model, r.last_price, r.peer))) * 1.05;
+function MissByRating({ rows: allRows }) {
+  const rows = allRows.filter((r) => r.n > 0 && r.model != null && r.last_price != null && r.peer != null);
+  const top = rows.length ? Math.max(...rows.map((r) => Math.max(r.model, r.last_price, r.peer))) * 1.05 : 1;
   const scale = (v) => at(v, 0, top);
   const ticks = [0, 0.5, 1, 1.5, 2].filter((t) => t <= top);
   return (
@@ -107,6 +117,14 @@ function MissByRating({ rows }) {
 }
 
 function CoverageOverTime({ rolling, summary, weeks }) {
+  if (rolling.length < 2) {
+    return (
+      <section data-reveal="900" className="rule" style={{ marginTop: 96 }}>
+        <span className="label" style={{ fontSize: 13 }}>C · 90% coverage over time</span>
+        <NotEnoughData what={`a rolling ${weeks}-week coverage line`} />
+      </section>
+    );
+  }
   const lowY = 84;
   const highY = 96;
   const y = (share) => ((highY - share * 100) / (highY - lowY)) * 300;
@@ -151,6 +169,14 @@ function CoverageOverTime({ rolling, summary, weeks }) {
 }
 
 function FreshVsStale({ buckets }) {
+  if (!buckets.length) {
+    return (
+      <section data-reveal="1000" className="rule" style={{ marginTop: 96 }}>
+        <span className="label" style={{ fontSize: 13 }}>D · Fresh vs stale bonds</span>
+        <NotEnoughData what="coverage by how long ago a bond last traded" />
+      </section>
+    );
+  }
   const worst = Math.min(...buckets.map((b) => b.coverage_90));
   const holds = worst >= 0.87;
   const maxWidth = Math.max(...buckets.map((b) => b.width_bps));
@@ -246,7 +272,7 @@ export default function RangeHonesty({ data, goRun }) {
         </div>
         <div style={{ gridColumn: 'span 5', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
           <span data-reveal="200" className="small">WE DELIVERED · {thousands(data.n)} UNSEEN TRADES</span>
-          <span data-rise="300" className="huge blue" style={{ fontSize: 250, lineHeight: 0.8, letterSpacing: '-0.05em', fontStretch: '62%' }}>{fixed(ninety.actual * 100, 1)}</span>
+          <span data-rise="300" className="huge blue" style={{ fontSize: 250, lineHeight: 0.8, letterSpacing: '-0.05em', fontStretch: '62%' }}>{ninety.actual == null ? '—' : fixed(ninety.actual * 100, 1)}</span>
         </div>
       </div>
       <p data-reveal="600" style={{ margin: '28px 0 0', maxWidth: 640, fontSize: 18, lineHeight: 1.5 }}>

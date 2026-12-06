@@ -30,7 +30,7 @@ function MissBar({ name, value, max, delay, blue }) {
     <div style={{ display: 'grid', gridTemplateColumns: '96px 1fr 44px', gap: 8, alignItems: 'center', fontSize: 12, fontWeight: 600 }}>
       <span>{name}</span>
       <div style={{ height: 12 }}>
-        <div data-grow="x" data-delay={delay} style={{ height: 12, width: `${(value / max) * 100}%`, background: blue ? 'var(--blue)' : 'var(--ink)' }} />
+        <div data-grow="x" data-delay={delay} style={{ height: 12, width: `${((value ?? 0) / max) * 100}%`, background: blue ? 'var(--blue)' : 'var(--ink)' }} />
       </div>
       <span className="mono" style={{ fontSize: 11, textAlign: 'right' }}>{fixed(value)}</span>
     </div>
@@ -47,7 +47,7 @@ export default function Overview({ data, openBond, openProof }) {
 
   const date = dateParts(data.value_date);
   const acc = data.accuracy;
-  const maxMiss = Math.max(acc.model, acc.last_price, acc.peer);
+  const maxMiss = Math.max(...[acc.model, acc.last_price, acc.peer].filter((x) => x != null), 0.01);
   const matured = data.bonds_in_file - data.bonds_valued;
 
   const rows = useMemo(() => {

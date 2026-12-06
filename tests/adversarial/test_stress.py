@@ -5,12 +5,15 @@ messy data, missing curve days) and checks that the engine still behaves. Thresh
 from measured runs, with a safety margin.
 """
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from illiquid.data.simulator import SimulationConfig, simulate_market, write_market
-from illiquid.engine import run_pipeline
+from illiquid.engine import run_pipeline, write_outputs
+from illiquid.evaluation.metrics import summary_text
 from illiquid.uncertainty import LEVELS
 from illiquid.uncertainty.intervals import level_name
 
@@ -77,6 +80,21 @@ def test_tiny_market_still_runs_and_is_honest_about_warm_up(tmp_path):
     result = run_pipeline(build(tmp_path, SimulationConfig(seed=23, n_issuers=8, n_bonds=15, n_days=60)))
     check_valuations(result.valuations, result.market.bonds, pd.Timestamp(result.metrics["run"]["value_date"]))
     assert not result.valuations["calibrated"].all()  # too few mistakes yet: ranges are flagged, not passed off
+
+
+def test_too_little_history_gives_valid_json_not_nan(tmp_path):
+    # So short that no range is calibrated: every coverage number is "no data".
+    # That used to come out as NaN, which made metrics.json invalid JSON and the web API crash.
+    result = run_pipeline(build(tmp_path / "in", SimulationConfig(seed=1, n_issuers=8, n_bonds=20, n_days=25)))
+    assert result.metrics["vs_trades"]["ranges"]["n"] == 0
+    write_outputs(result, tmp_path / "out")
+
+    def refuse(value):
+        raise AssertionError(f"metrics.json contains {value}")
+
+    metrics = json.loads((tmp_path / "out" / "metrics.json").read_text(), parse_constant=refuse)
+    assert metrics["vs_trades"]["ranges"]["coverage"]["90"] is None
+    assert "nan" not in summary_text(metrics).lower()
 
 
 def test_messy_files_are_cleaned_and_reported(tmp_path):

@@ -53,7 +53,10 @@ export default function App() {
     busy.current = false;
   }
 
-  if (error) {
+  // No results at all (engine not reachable on first load): nothing to show yet.
+  // If a later reload fails, keep the last good results on screen instead (see the banner below),
+  // so the header and the Run page stay usable.
+  if (error && !overview) {
     return (
       <div className="app pad" style={{ paddingTop: 120 }}>
         <div className="huge" style={{ fontSize: 120, fontStretch: '62%' }}>NO DATA YET</div>
@@ -78,6 +81,11 @@ export default function App() {
     <div className="app">
       <div className="grid-bg" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <div key={i} />)}</div>
       <Header page={page} go={go} dataset={overview.dataset} valueDate={overview.value_date} />
+      {error && (
+        <div className="pad tiny" role="alert" style={{ paddingTop: 12, color: 'var(--blue)' }}>
+          COULD NOT LOAD THE NEWEST RESULTS ({error}). SHOWING THE LAST GOOD ONES.
+        </div>
+      )}
       <div ref={wipeRef} className="wipe" aria-hidden="true">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <span className="mono" style={{ fontSize: 14 }}>0{wipeTo + 1} / 04</span>
