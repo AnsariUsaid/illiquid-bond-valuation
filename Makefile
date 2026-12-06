@@ -2,10 +2,11 @@
 
 IMAGE := yubi-illiquid-valuation
 
-.PHONY: install data run bench test ui ui-dev docker-build docker-run docker-test clean
+.PHONY: install data run bench test ui serve docker-build docker-run docker-test clean
 
+# --inexact: add what is missing, but keep the web UI's extra packages if `make ui` installed them.
 install:          ## Install the exact locked dependencies into .venv
-	uv sync --frozen
+	uv sync --frozen --inexact
 
 data: install     ## Regenerate the sample practice market in data/sample (seed 42)
 	uv run --frozen illiquid simulate --out data/sample --seed 42
@@ -23,6 +24,9 @@ test:             ## Run the whole test suite (including the web API tests)
 ui:               ## Build the web UI and open it on http://localhost:8000 (needs Node 20+)
 	uv sync --frozen --all-groups
 	cd ui && npm ci --no-audit --no-fund && npm run build
+	uv run --frozen --all-groups illiquid serve
+
+serve:            ## Open the already-built UI on http://localhost:8000 (no reinstall, no rebuild)
 	uv run --frozen --all-groups illiquid serve
 
 docker-build:     ## Build the container image

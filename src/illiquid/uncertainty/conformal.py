@@ -7,9 +7,13 @@ Idea in three lines:
   3. Range = guess +/- q x unsureness.
 If the future behaves like the recent past, about 90% of new actual values land inside.
 
-The guarantee: with n past scores, using the ceil((n + 1) x 0.90)-th smallest score as q
-makes the chance of a new value landing inside AT LEAST 90%. The "+1" is what turns
-"about 90%" into a guarantee for any n (it counts the new point itself).
+The textbook promise: with n past scores, using the ceil((n + 1) x 0.90)-th smallest score
+as q makes the chance of a new value landing inside AT LEAST 90%, for any n (the "+1"
+counts the new point itself). That promise needs one condition, "exchangeability": past and
+future mistakes come from the same unchanging source, so their order does not matter.
+Markets drift, so here the condition only holds roughly and 90% is a target, not a
+guarantee. That is why AdaptiveConformalCalibrator (below) nudges the ranges after every
+miss or hit: it keeps coverage near 90% on average over time even when the market changes.
 """
 
 import math

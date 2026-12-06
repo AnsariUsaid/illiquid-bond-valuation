@@ -29,7 +29,7 @@ def test_warm_up_uses_textbook_values_and_says_so():
 
 @pytest.mark.parametrize("level", [0.50, 0.80, 0.90, 0.95])
 def test_real_coverage_matches_the_promise(level):
-    # Mistakes come from the same source every day (the ideal case for the guarantee).
+    # Mistakes come from the same source every day (exchangeable: the one case where the textbook promise holds exactly).
     rng = np.random.default_rng(1)
     cal = ConformalCalibrator(window=500)
     for s in np.abs(rng.standard_t(df=5, size=500)):  # fat-tailed, not normal
