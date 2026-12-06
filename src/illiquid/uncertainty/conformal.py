@@ -93,11 +93,18 @@ class AdaptiveConformalCalibrator(ConformalCalibrator):
     def target_level(self, level: float) -> float:
         return min(max(1.0 - self.miss_rate[level], 0.0), 1.0)
 
-    def record(self, score: float) -> None:
+    def record(self, score: float, issued: dict[float, float] | None = None) -> None:
+        """Add one mistake and nudge each working miss rate.
+
+        issued: the multipliers of the range that was actually given out (fixed in the morning).
+        A miss must be judged against THAT range: earlier scores of the same day have already
+        moved the current multipliers. Without it, the current multipliers are used.
+        """
         if not math.isfinite(score) or score < 0:
             raise ValueError(f"score must be a finite number >= 0, got {score}")
         if self.is_calibrated:  # no self-correction during warm-up
             for level in self.levels:
-                missed = 1.0 if score > self.multiplier(level) else 0.0
+                limit = issued[level] if issued is not None else self.multiplier(level)
+                missed = 1.0 if score > limit else 0.0
                 self.miss_rate[level] += self.gamma * ((1.0 - level) - missed)
         super().record(score)

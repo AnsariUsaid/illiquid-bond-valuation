@@ -41,6 +41,10 @@ RATING_SCALE = [
     "BBB+", "BBB", "BBB-", "BB+", "BB", "BB-", "B+", "B", "B-", "C", "D",
 ]
 
+# The model only values investment-grade bonds (BBB- and better). Below that, prices depend
+# on default and recovery, which a spread model trained on investment-grade trades cannot know.
+INVESTMENT_GRADE = RATING_SCALE[:RATING_SCALE.index("BBB-") + 1]
+
 SENIORITIES = ["senior_secured", "senior_unsecured", "subordinated"]
 
 DATE_FORMAT = "%Y-%m-%d"

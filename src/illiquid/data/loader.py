@@ -24,6 +24,7 @@ from illiquid.data.schema import (
     BOND_COLUMNS,
     CURVE_COLUMNS,
     DATE_FORMAT,
+    INVESTMENT_GRADE,
     RATING_SCALE,
     SENIORITIES,
     TRADE_COLUMNS,
@@ -172,6 +173,8 @@ def load_bonds(path: Path, problems: list[Problem], rows_read: dict | None = Non
     df = _drop(df, ~df["day_count"].isin(SUPPORTED_CONVENTIONS),
                f"day_count must be one of {SUPPORTED_CONVENTIONS}", file, problems)
     df = _drop(df, ~df["rating"].isin(RATING_SCALE), "rating is not on the AAA..D scale", file, problems)
+    df = _drop(df, ~df["rating"].isin(INVESTMENT_GRADE),
+               "rating below BBB- (high yield or default) is out of scope for this model", file, problems)
     df = _drop(df, ~df["seniority"].isin(SENIORITIES), f"seniority must be one of {SENIORITIES}", file, problems)
     df = _drop(df, df["sector"] == "", "sector is empty", file, problems)
     df = _drop(df, df["issue_size"].isna() | (df["issue_size"] <= 0), "issue_size is missing or not positive", file, problems)

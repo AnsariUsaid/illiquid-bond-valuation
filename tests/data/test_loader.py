@@ -197,3 +197,11 @@ def test_line_numbers_count_blank_lines(tmp_path):
     trades = GOOD_TRADES + "\n\n2025-04-04,B1,-5,10\n"  # bad row on line 6 of the file
     market = load_market(write_files(tmp_path, trades=trades))
     assert [(p.file, p.line) for p in market.problems] == [("trades.csv", 6)]
+
+
+def test_ratings_below_investment_grade_are_out_of_scope(tmp_path):
+    # The model has only ever seen AAA..BBB- trades; a defaulted bond would get a made-up price.
+    bonds = GOOD_BONDS.replace(",AA,NBFC", ",D,NBFC")
+    market = load_market(write_files(tmp_path, bonds=bonds, trades=GOOD_TRADES.replace("2025-04-02,B1,99.42,25\n", "")))
+    assert list(market.bonds["bond_id"]) == ["B2"]
+    assert "out of scope" in market.problems[0].reason

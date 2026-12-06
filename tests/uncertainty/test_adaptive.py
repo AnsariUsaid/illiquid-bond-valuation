@@ -50,3 +50,15 @@ def test_no_self_correction_during_warm_up():
     cal = AdaptiveConformalCalibrator()
     cal.record(100.0)
     assert cal.miss_rate[0.90] == pytest.approx(0.10)
+
+
+def test_a_miss_is_judged_against_the_range_that_was_issued():
+    # Same-day scores move the multiplier as they are recorded; a miss must be judged against
+    # the range given out that morning, not against the already-moved one.
+    cal = _warm(AdaptiveConformalCalibrator(), np.abs(np.random.default_rng(3).normal(size=500)))
+    issued = cal.multipliers()
+    before = dict(cal.miss_rate)
+    score = issued[0.90] * 0.999  # just inside the issued 90% range: a hit
+    for _ in range(3):
+        cal.record(score, issued=issued)
+    assert cal.miss_rate[0.90] == pytest.approx(before[0.90] + 3 * cal.gamma * (1 - 0.90))
