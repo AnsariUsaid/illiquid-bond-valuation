@@ -4,7 +4,13 @@ import math
 
 import pytest
 
-from illiquid.uncertainty.groups import GROUP_NAMES, staleness_group
+from illiquid.uncertainty.groups import (
+    GROUP_NAMES,
+    LOW_RATING_GROUP,
+    STALENESS_NAMES,
+    range_group,
+    staleness_group,
+)
 
 
 @pytest.mark.parametrize(
@@ -18,4 +24,10 @@ def test_group_edges(days, expected):
 
 
 def test_groups_are_in_order_and_unique():
-    assert len(GROUP_NAMES) == len(set(GROUP_NAMES)) == 4
+    assert len(STALENESS_NAMES) == len(set(STALENESS_NAMES)) == 4
+    assert GROUP_NAMES == [*STALENESS_NAMES, LOW_RATING_GROUP]
+
+
+def test_bbb_band_has_its_own_range_group_whatever_its_staleness():
+    assert range_group(3, "BBB-") == range_group(400, "BBB+") == LOW_RATING_GROUP
+    assert range_group(3, "AA") == "traded within 7 days"

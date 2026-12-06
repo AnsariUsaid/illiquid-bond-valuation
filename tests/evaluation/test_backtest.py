@@ -1,5 +1,7 @@
 """Walk-forward backtest: honest ranges, beats baselines, never peeks, repeatable."""
 
+import math
+
 import pandas as pd
 import pytest
 
@@ -98,3 +100,16 @@ def test_every_staleness_group_is_honest_not_just_the_average(result):
             assert part["inside_90"].mean() == pytest.approx(0.90, abs=0.05), group
             checked += 1
     assert checked >= 2
+
+
+def test_trust_is_learned_from_past_guesses(result):
+    # Trust in a last trade comes from out-of-sample evidence, per staleness group,
+    # once a group has enough of it (the fixed formula's trust was flat at ~0.42).
+    learned = result.trust.trust()
+    known = [t for t in learned.values() if not math.isnan(t)]
+    assert len(known) >= 2 and all(0 <= t <= 1 for t in known)
+
+
+def test_coverage_is_reported_by_rating(result):
+    by_rating = build_metrics(result.trade_log, result.truth_log)["vs_trades"]["ranges"]["coverage_90_by_rating"]
+    assert sum(r["n"] for r in by_rating.values()) == int(result.trade_log["calibrated"].sum())

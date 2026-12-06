@@ -79,7 +79,7 @@ function MissByRating({ rows: allRows }) {
   return (
     <section data-reveal="800" className="rule" style={{ gridColumn: 'span 5', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span className="label" style={{ fontSize: 13 }}>B · Price miss by rating</span>
+        <span className="label" style={{ fontSize: 13 }}>B · Price miss and 90% coverage by rating</span>
         <span className="tiny">₹ PER 100 · LOWER IS BETTER</span>
       </div>
       <div style={{ display: 'flex', gap: 18, marginTop: 22, fontSize: 12, fontWeight: 600, flexWrap: 'wrap' }}>
@@ -91,7 +91,7 @@ function MissByRating({ rows: allRows }) {
         {rows.map((r, i) => {
           const all = r.rating === 'ALL';
           return (
-            <div key={r.rating} style={{ display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 52px', gap: 14, alignItems: 'center', padding: '10px 0', borderTop: all ? '3px solid var(--ink)' : '1px solid var(--ink-14)' }}>
+            <div key={r.rating} style={{ display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 52px 44px', gap: 14, alignItems: 'center', padding: '10px 0', borderTop: all ? '3px solid var(--ink)' : '1px solid var(--ink-14)' }}>
               <span style={{ fontSize: all ? 20 : 15, fontWeight: 800, fontStretch: '125%' }}>{r.rating}</span>
               <div style={{ position: 'relative', height: 24 }} title={`${thousands(r.n)} trades`}>
                 <div style={{ position: 'absolute', left: 0, right: 0, top: 11, height: 1, background: 'var(--ink-14)' }} />
@@ -100,16 +100,18 @@ function MissByRating({ rows: allRows }) {
                 <span style={{ position: 'absolute', top: 5, left: scale(r.last_price), width: 14, height: 14, marginLeft: -7, borderRadius: '50%', border: '2.5px solid var(--ink)', background: 'var(--paper)' }} />
                 <span data-pop={1000 + i * 100} style={{ position: 'absolute', top: 3, left: scale(r.model), width: 18, height: 18, marginLeft: -9, borderRadius: '50%', background: 'var(--blue)' }} />
               </div>
-              <span className="mono blue" style={{ fontSize: 12, textAlign: 'right', fontWeight: 600 }}>{fixed(r.model)}</span>
+              <span className="mono blue" style={{ fontSize: 12, textAlign: 'right', fontWeight: 600 }} title="average price miss">{fixed(r.model)}</span>
+              <span className="mono" style={{ fontSize: 12, textAlign: 'right', fontWeight: 600, color: r.coverage_90 != null && r.coverage_90 < 0.87 ? 'var(--blue)' : undefined }} title="share of next trades inside the 90% range">{pct(r.coverage_90, 0)}</span>
             </div>
           );
         })}
-        <div className="tiny" style={{ display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 52px', gap: 14, paddingTop: 6 }}>
+        <div className="tiny" style={{ display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 52px 44px', gap: 14, paddingTop: 6 }}>
           <span />
           <div style={{ position: 'relative', height: 14 }}>
             {ticks.map((t) => <span key={t} style={{ position: 'absolute', left: scale(t), transform: 'translateX(-50%)' }}>{t}</span>)}
           </div>
-          <span />
+          <span style={{ textAlign: 'right' }}>MISS ₹</span>
+          <span style={{ textAlign: 'right' }}>IN 90%</span>
         </div>
       </div>
     </section>

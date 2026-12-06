@@ -4,7 +4,8 @@ Every replayed day follows the same strict order, so the future can never leak i
 
     1. GUESS   value every bond using only trades from BEFORE today
     2. REVEAL  look at today's trades and note how far off each guess was
-    3. LEARN   feed each mistake to the calibrator of its staleness group (used from tomorrow on)
+    3. LEARN   feed each mistake to the calibrator of its group, and each (last-trade gap,
+               new error) pair to the trust learner (both used from tomorrow on)
 
 The model is retrained once a week; between retrains, new trades are still used as
 each bond's "last trade". If the data includes an answer key (practice data only),
@@ -20,9 +21,10 @@ from illiquid.bonds import clean_prices_from_zspreads
 from illiquid.curves import CurveHistory
 from illiquid.data.loader import DataError, bonds_by_id
 from illiquid.models.baselines import last_price, peer_average_spread
+from illiquid.models.blend import TrustLearner
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 from illiquid.uncertainty import LEVELS, AdaptiveConformalCalibrator
-from illiquid.uncertainty.groups import GROUP_NAMES, staleness_group
+from illiquid.uncertainty.groups import GROUP_NAMES, STALENESS_NAMES
 from illiquid.uncertainty.intervals import level_name, mistake_score
 
 WARM_UP_DAYS = 30        # calendar days of history before the first guess
@@ -33,8 +35,9 @@ RETRAIN_EVERY_DAYS = 5   # replayed (business) days between retrains
 class BacktestResult:
     trade_log: pd.DataFrame   # one row per trade: our guess, ranges, baselines, and what happened
     truth_log: pd.DataFrame   # one row per bond per answer-key date (empty without an answer key)
-    # One calibrator per staleness group, warmed up on the whole history, ready for "today".
+    # One calibrator per group, warmed up on the whole history, ready for "today".
     calibrators: dict[str, AdaptiveConformalCalibrator]
+    trust: TrustLearner          # trust in a last trade per staleness group, learned out of sample
     last_day: pd.Timestamp
 
 
@@ -69,8 +72,10 @@ def run_backtest(
     trades_by_day = {day: group for day, group in spread_trades.groupby("trade_date")}
     truth_by_day = {day: group for day, group in truth.groupby("date")} if truth is not None else {}
 
-    # One calibrator per staleness group: each group's own mistakes set its own range width.
+    # One calibrator per group: each group's own mistakes set its own range width.
     calibrators = {name: AdaptiveConformalCalibrator(levels=levels) for name in GROUP_NAMES}
+    trust = TrustLearner(STALENESS_NAMES)
+    ratings = bonds.set_index("bond_id")["rating"]
     estimator = None
     days_since_retrain = RETRAIN_EVERY_DAYS
     trade_rows, truth_rows = [], []
@@ -87,8 +92,8 @@ def run_backtest(
                 continue  # not enough trades yet; try again tomorrow
         days_since_retrain += 1
 
-        guesses = estimate_spreads(estimator, bonds, day, spread_trades).set_index("bond_id")
-        guesses["group"] = guesses["days_since_trade"].map(staleness_group)
+        guesses = estimate_spreads(estimator, bonds, day, spread_trades, trust.trust()).set_index("bond_id")
+        guesses["group"] = guesses["range_group"]
         # Today's multipliers, fixed before any of today's trades are seen.
         multipliers = {name: cal.multipliers() for name, cal in calibrators.items()}
         calibrated = {name: cal.is_calibrated for name, cal in calibrators.items()}
@@ -101,13 +106,15 @@ def run_backtest(
         curve = curves.curve_on(day.date())
 
         # --- 2. REVEAL today's trades and score each guess ---------------------
-        scores = []  # (group, score) pairs
+        scores = []        # (group, score) pairs
+        trust_pairs = []   # (staleness group, last-trade gap, new error) triples
         if todays_trades is not None:
             for trade in todays_trades.itertuples():
                 g = guesses.loc[trade.bond_id]
                 group = g["group"]
                 row = {
-                    "date": day, "bond_id": trade.bond_id, "group": group, "calibrated": calibrated[group],
+                    "date": day, "bond_id": trade.bond_id, "rating": ratings[trade.bond_id],
+                    "group": group, "calibrated": calibrated[group],
                     "actual_spread_bps": trade.spread_bps, "actual_price": trade.clean_price,
                     "guess_spread_bps": g["spread_bps"], "trade_sd_bps": g["trade_sd_bps"],
                     "days_since_trade": g["days_since_trade"], "trust": g["trust"],
@@ -122,6 +129,9 @@ def run_backtest(
                     row[f"inside_{level_name(level)}"] = abs(trade.spread_bps - g["spread_bps"]) <= half_width
                 trade_rows.append(row)
                 scores.append((group, mistake_score(trade.spread_bps, g["spread_bps"], g["trade_sd_bps"]).item()))
+                if not g["suspect_last_trade"]:
+                    error = trade.spread_bps - (g["model_bps"] + g["company_bps"])
+                    trust_pairs.append((g["staleness_group"], g["own_gap_bps"], error))
 
         # Practice data only: compare with the hidden true spreads.
         if todays_truth is not None:
@@ -142,6 +152,8 @@ def run_backtest(
 
         # --- 3. LEARN from today's mistakes (affects tomorrow's ranges) -------------
         for group, score in scores:
-            calibrators[group].record(score)
+            calibrators[group].record(score, issued=multipliers[group])  # judged against the issued range
+        for group, gap, error in trust_pairs:
+            trust.record(group, gap, error)
 
-    return BacktestResult(pd.DataFrame(trade_rows), pd.DataFrame(truth_rows), calibrators, days[-1])
+    return BacktestResult(pd.DataFrame(trade_rows), pd.DataFrame(truth_rows), calibrators, trust, days[-1])

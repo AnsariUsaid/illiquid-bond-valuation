@@ -12,6 +12,7 @@ import math
 
 import pandas as pd
 
+from illiquid.data.schema import RATING_SCALE
 from illiquid.uncertainty import LEVELS
 from illiquid.uncertainty.groups import GROUPS
 from illiquid.uncertainty.intervals import level_name
@@ -53,6 +54,17 @@ def _staleness_coverage(log: pd.DataFrame) -> dict:
     return out
 
 
+def _rating_coverage(log: pd.DataFrame) -> dict:
+    """90% coverage split by rating: an average can hide a whole rating band being short."""
+    if "rating" not in log.columns:
+        return {}
+    order = {r: i for i, r in enumerate(RATING_SCALE)}
+    out = {}
+    for rating, part in sorted(log.groupby("rating"), key=lambda item: order.get(item[0], 99)):
+        out[rating] = {"n": int(len(part)), "coverage_90": _round(part["inside_90"].mean(), 4)}
+    return out
+
+
 def trade_metrics(trade_log: pd.DataFrame, levels=LEVELS) -> dict:
     """Scorecard against the next trades (the real-life test). Only calibrated days count for ranges."""
     log = trade_log
@@ -78,6 +90,7 @@ def trade_metrics(trade_log: pd.DataFrame, levels=LEVELS) -> dict:
         "mean_width_bps": {level_name(level): _round(2 * calibrated[f"half_width_bps_{level_name(level)}"].mean(), 2)
                            for level in levels},
         "coverage_90_by_staleness": _staleness_coverage(calibrated),
+        "coverage_90_by_rating": _rating_coverage(calibrated),
     }
     return {"accuracy": accuracy, "ranges": ranges}
 

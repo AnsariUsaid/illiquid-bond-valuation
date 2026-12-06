@@ -201,7 +201,7 @@ function PriceBuild({ d }) {
                   <div data-grow="x" data-delay="700" style={{ height: 12, width: `${b.trust * 100}%`, background: 'var(--blue)' }} />
                 </div>
                 <span style={{ fontSize: 13, lineHeight: 1.4, opacity: 0.7 }}>
-                  Moved to today's market, that trade says {fixed(b.last_trade_view_price)}. Trust fades as a trade gets older.
+                  Moved to today's market, that trade says {fixed(b.last_trade_view_price)}. How much to trust it is learned from past guesses for bonds that last traded about as long ago.
                 </span>
               </div>
             </>

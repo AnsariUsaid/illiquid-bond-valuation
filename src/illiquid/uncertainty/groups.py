@@ -6,7 +6,11 @@ far less often than promised (83% instead of 90%), and fresh bonds more often (9
 
 The fix is "group-conditional" (Mondrian) conformal: keep one calibrator per group, so
 each group's own past mistakes set that group's range width, and each group gets its own
-coverage guarantee. Groups are based on days since the bond's last trade.
+coverage target. Groups are based on days since the bond's last trade.
+
+A second check (by rating) found the same pattern once more: BBB- bonds were covered only
+74% of the time. Their prices swing more with the market than the trade-noise number says.
+So bonds in the BBB band get one more calibrator of their own (see range_group).
 """
 
 import math
@@ -18,7 +22,13 @@ GROUPS = [
     ("31-90 days", 90),
     ("over 90 days", math.inf),
 ]
-GROUP_NAMES = [name for name, _ in GROUPS]
+STALENESS_NAMES = [name for name, _ in GROUPS]
+
+LOW_RATINGS = ("BBB+", "BBB", "BBB-")   # the lowest investment-grade band
+LOW_RATING_GROUP = "rated BBB+ to BBB-"
+
+# Every calibrator: one per staleness group, plus one for the BBB band.
+GROUP_NAMES = [*STALENESS_NAMES, LOW_RATING_GROUP]
 
 
 def staleness_group(days_since_trade) -> str:
@@ -32,3 +42,8 @@ def staleness_group(days_since_trade) -> str:
         if days_since_trade <= largest:
             return name
     return GROUPS[-1][0]
+
+
+def range_group(days_since_trade, rating: str) -> str:
+    """Which calibrator sets this bond's range: the BBB band has its own, others go by staleness."""
+    return LOW_RATING_GROUP if rating in LOW_RATINGS else staleness_group(days_since_trade)

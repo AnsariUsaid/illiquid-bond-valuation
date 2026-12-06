@@ -20,6 +20,9 @@ from illiquid.models.spread_model import (
     SpreadModel,
     fit_spread_model,
 )
+from illiquid.uncertainty.groups import range_group, staleness_group
+
+MIN_TRADES_FOR_MARKET_MOVE = 5  # trades since the model was trained needed to measure a market move
 
 
 @dataclass
@@ -34,7 +37,7 @@ class SpreadEstimator:
 
 
 def fit_estimator(spread_trades: pd.DataFrame, model_date: pd.Timestamp) -> SpreadEstimator:
-    """Train the spread model and learn how fast trust in a last trade fades."""
+    """Train the spread model and learn trade noise and drift (the starting formula for trust)."""
     model = fit_spread_model(spread_trades, model_date)
     recent = spread_trades[
         (spread_trades["trade_date"] < model_date)
@@ -46,16 +49,35 @@ def fit_estimator(spread_trades: pd.DataFrame, model_date: pd.Timestamp) -> Spre
     return estimator
 
 
+def market_move_since_model(estimator: SpreadEstimator, trades_since_model: pd.DataFrame) -> float:
+    """How far the whole market has moved since the model was trained (median own gap, bps).
+
+    Between retrains the model still prices the old market. After a market-wide jump EVERY
+    new trade sits far from it, so a bond's own gap must be judged net of this common move.
+    """
+    if len(trades_since_model) < MIN_TRADES_FOR_MARKET_MOVE:
+        return 0.0
+    return float(np.median(estimator.own_gaps(trades_since_model)))
+
+
 def estimate_spreads(
-    estimator: SpreadEstimator, bonds: pd.DataFrame, value_date: pd.Timestamp, spread_trades: pd.DataFrame
+    estimator: SpreadEstimator,
+    bonds: pd.DataFrame,
+    value_date: pd.Timestamp,
+    spread_trades: pd.DataFrame,
+    learned_trust: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Spread guess and uncertainty for every bond alive on `value_date`.
 
     Only trades strictly before `value_date` are used.
-    A last trade further than OUTLIER_SIGMAS x the typical error from the model is treated as a
-    suspect (fat-finger) print: it is ignored and the bond falls back to the model guess.
+    A last trade further than OUTLIER_SIGMAS x the typical error from the model (after removing
+    any market-wide move since the model was trained) is treated as a suspect (fat-finger)
+    print: it is ignored and the bond falls back to the model guess.
+    learned_trust: trust per staleness group learned from past guesses (see TrustLearner);
+    groups without one use the formula.
 
-    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, suspect_last_trade, trust, spread_bps,
+    Columns: bond_id, model_bps, company_bps, own_gap_bps, days_since_trade, staleness_group,
+             range_group (which calibrator sets the range), suspect_last_trade, trust, spread_bps,
              sigma_bps     unsureness of the fair spread
              trade_sd_bps  unsureness of where the NEXT TRADE will land = sqrt(sigma^2 + trade noise),
                            used for the calibrated ranges because trades are what we can check
@@ -72,10 +94,16 @@ def estimate_spreads(
     last_gap = pd.Series(estimator.own_gaps(last), index=last.index) if len(last) else pd.Series(dtype=float)
     out["own_gap_bps"] = out["bond_id"].map(last_gap)
     out["days_since_trade"] = (value_date - out["bond_id"].map(last["trade_date"])).dt.days
+    out["staleness_group"] = out["days_since_trade"].map(staleness_group)
+    out["range_group"] = [range_group(d, r) for d, r in zip(out["days_since_trade"], alive["rating"], strict=True)]
 
     # Ignore absurd last trades: they would drag the price until the bond trades again.
+    # Trades made after the model was trained carry any market-wide move too; that part is
+    # real, not a fat finger, so it is taken out before the test (it stays in the blend).
+    move = market_move_since_model(estimator, past[past["trade_date"] >= model.model_date])
+    after_model = out["bond_id"].map(last["trade_date"]) >= model.model_date
     limit = OUTLIER_SIGMAS * np.sqrt(model.model_sigma_bps**2 + estimator.trust.noise_var)
-    out["suspect_last_trade"] = out["own_gap_bps"].abs() > limit
+    out["suspect_last_trade"] = (out["own_gap_bps"] - np.where(after_model, move, 0.0)).abs() > limit
     usable_gap = out["own_gap_bps"].where(~out["suspect_last_trade"])
 
     guess, variance, trust = blend(
@@ -84,6 +112,7 @@ def estimate_spreads(
         usable_gap,
         out["days_since_trade"],
         estimator.trust,
+        out["staleness_group"].map(learned_trust) if learned_trust else None,
     )
     out["trust"] = trust
     out["spread_bps"] = guess

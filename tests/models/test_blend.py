@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from illiquid.models.blend import DEFAULT_TRUST, TrustParams, blend, estimate_trust
+from illiquid.models.blend import (
+    DEFAULT_TRUST,
+    TrustLearner,
+    TrustParams,
+    blend,
+    estimate_trust,
+)
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 
 PARAMS = TrustParams(noise_var=100.0, drift_var_per_day=4.0)
@@ -120,3 +126,66 @@ def test_reused_estimator_still_sees_newer_trades_as_last_trades(small_market):
     if len(traded_this_week):
         bond = traded_this_week["bond_id"].iloc[-1]
         assert table.set_index("bond_id").loc[bond, "days_since_trade"] < 7
+
+
+# --- Trust learned from our own past guesses ----------------------------------------
+
+
+def test_trust_learner_finds_the_share_of_the_gap_that_persists():
+    rng = np.random.default_rng(0)
+    learner = TrustLearner(["fresh", "stale"], min_pairs=50)
+    for _ in range(800):
+        gap = rng.normal(0, 30)
+        learner.record("fresh", gap, 0.3 * gap + rng.normal(0, 10))  # 30% of the gap shows up again
+    for _ in range(10):
+        learner.record("stale", 5.0, 5.0)
+    trust = learner.trust()
+    assert trust["fresh"] == pytest.approx(0.3, abs=0.03)
+    assert np.isnan(trust["stale"])  # not enough evidence yet: the formula is used
+
+
+def test_trust_learner_stays_between_zero_and_one():
+    learner = TrustLearner(["g"], min_pairs=5)
+    for gap in [10.0, -10.0, 20.0, -20.0, 15.0, -15.0]:
+        learner.record("g", gap, -2 * gap)  # gaps reverse: best trust would be negative
+    assert learner.trust()["g"] == 0.0
+
+
+def test_learned_trust_replaces_the_formula_and_keeps_variance_consistent():
+    guess, var, trust = blend([100.0, 100.0], 100.0, [20.0, 20.0], [5, 5], DEFAULT_TRUST, [0.25, np.nan])
+    assert trust[0] == 0.25 and guess[0] == pytest.approx(105.0)
+    assert var[0] == pytest.approx(100.0 * 0.75)
+    formula_var = 1 / (1 / 100.0 + 1 / (DEFAULT_TRUST.noise_var + DEFAULT_TRUST.drift_var_per_day * 5))
+    assert var[1] == pytest.approx(formula_var)  # no learned value: the formula, as before
+
+
+# --- Fat-finger guard after a market-wide move -----------------------------------------
+
+
+def test_a_market_wide_move_is_not_mistaken_for_fat_fingers(small_market):
+    # Between retrains the model still prices the old market. If every trade since then moved
+    # +100 bp together, those trades are real: none may be flagged as a suspect print.
+    market, _, spread_trades, _ = small_market
+    model_date = pd.Timestamp(sorted(spread_trades["trade_date"].unique())[-20])
+    estimator = fit_estimator(spread_trades, model_date)
+    value_date = model_date + pd.Timedelta(days=10)
+    shocked = spread_trades.copy()
+    after = (shocked["trade_date"] >= model_date) & (shocked["trade_date"] < value_date)
+    shocked.loc[after, "spread_bps"] += 100
+    table = estimate_spreads(estimator, market.bonds, value_date, shocked)
+    moved = table["bond_id"].isin(shocked.loc[after, "bond_id"])
+    assert moved.sum() >= 10
+    assert table.loc[moved, "suspect_last_trade"].mean() < 0.05
+
+
+def test_a_single_fat_finger_is_still_caught(small_market):
+    market, _, spread_trades, _ = small_market
+    model_date = pd.Timestamp(sorted(spread_trades["trade_date"].unique())[-20])
+    estimator = fit_estimator(spread_trades, model_date)
+    value_date = model_date + pd.Timedelta(days=10)
+    bad = spread_trades.copy()
+    after = bad.index[(bad["trade_date"] >= model_date) & (bad["trade_date"] < value_date)]
+    last_of_bond = bad.loc[after].sort_values("trade_date").groupby("bond_id").tail(1).index[0]
+    bad.loc[last_of_bond, "spread_bps"] += 800  # one absurd print
+    table = estimate_spreads(estimator, market.bonds, value_date, bad).set_index("bond_id")
+    assert table.loc[bad.loc[last_of_bond, "bond_id"], "suspect_last_trade"]

@@ -6,6 +6,7 @@
 """
 
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +19,6 @@ from illiquid.evaluation.backtest import BacktestResult, run_backtest
 from illiquid.evaluation.metrics import build_metrics
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 from illiquid.models.spreads import add_trade_spreads
-from illiquid.uncertainty.groups import staleness_group
 from illiquid.uncertainty.intervals import add_price_ranges
 
 TRUTH_FILE = "truth.csv"  # answer key; only present in practice data
@@ -29,7 +29,8 @@ VALUATION_COLUMNS = [
     "price_low_90", "price_high_90", "price_low_50", "price_high_50",
     "price_low_80", "price_high_80", "price_low_95", "price_high_95",
     "spread_bps", "spread_low_90", "spread_high_90", "trade_sd_bps",
-    "model_bps", "company_bps", "own_gap_bps", "days_since_trade", "staleness_group", "trust", "calibrated",
+    "model_bps", "company_bps", "own_gap_bps", "days_since_trade", "staleness_group", "range_group",
+    "trust", "calibrated",
 ]
 
 
@@ -107,12 +108,11 @@ def run_pipeline(
 
     on_stage(4, STAGES[4])
     estimator = fit_estimator(spread_trades, value_date)
-    table = estimate_spreads(estimator, market.bonds, value_date, spread_trades)
-    table["staleness_group"] = table["days_since_trade"].map(staleness_group)
-    # Each staleness group gets the ranges of its own calibrator.
+    table = estimate_spreads(estimator, market.bonds, value_date, spread_trades, backtest.trust.trust())
+    # Each group gets the ranges of its own calibrator.
     today_curve = curves.curve_on(value_date.date())
     parts = []
-    for group, part in table.groupby("staleness_group"):
+    for group, part in table.groupby("range_group"):
         calibrator = backtest.calibrators[group]
         parts.append(add_price_ranges(part, market.bonds, value_date, today_curve,
                                       calibrator.multipliers(), calibrator.is_calibrated))
@@ -129,6 +129,7 @@ def run_pipeline(
         "trades_skipped_unpriceable": skipped,
         "input_rows_dropped": len(market.problems),
         "learned_trade_noise_bps": round(estimator.trust.noise_var ** 0.5, 2),
+        "learned_trust_by_staleness": {g: (None if math.isnan(t) else round(t, 3)) for g, t in backtest.trust.trust().items()},
         "range_multipliers": {
             group: {f"{round(k * 100)}": round(v, 4) for k, v in cal.multipliers().items()}
             for group, cal in backtest.calibrators.items()

@@ -206,8 +206,7 @@ def honesty(result, dataset: str) -> dict:
     ranges = m["vs_trades"]["ranges"]
     log = result.backtest.trade_log
     calibrated = log[log["calibrated"]]
-    with_previous = log.dropna(subset=["last_price"]).merge(
-        result.market.bonds[["bond_id", "rating"]], on="bond_id")
+    with_previous = log.dropna(subset=["last_price"])  # the log already carries each bond's rating
 
     by_rating = []
     for rating in _rating_order(with_previous["rating"]) + ["ALL"]:
@@ -217,6 +216,8 @@ def honesty(result, dataset: str) -> dict:
             "model": _mae(part["guess_price"], part["actual_price"]),
             "last_price": _mae(part["last_price"], part["actual_price"]),
             "peer": _mae(part["peer_price"], part["actual_price"]),
+            "coverage_90": num(calibrated["inside_90"].mean() if rating == "ALL"
+                               else calibrated.loc[calibrated["rating"] == rating, "inside_90"].mean(), 4),
         })
 
     days = calibrated["days_since_trade"].fillna(10**5)
