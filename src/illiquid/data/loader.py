@@ -35,6 +35,7 @@ TRADES_FILE = "trades.csv"
 CURVE_FILE = "riskfree_curve.csv"
 
 TOO_MANY_DROPPED = 0.20  # warn when more than 20% of a file's rows are dropped
+MIN_LONGEST_TENOR = 5.0  # years: a curve date must reach at least this far to price normal bonds
 
 
 class DataError(ValueError):
@@ -234,6 +235,9 @@ def load_curve(path: Path, problems: list[Problem], rows_read: dict | None = Non
 
     points_per_date = df.groupby("date")["date"].transform("size")
     df = _drop(df, points_per_date < MIN_POINTS, f"date has fewer than {MIN_POINTS} curve points", file, problems)
+    longest = df.groupby("date")["tenor_years"].transform("max")
+    df = _drop(df, longest < MIN_LONGEST_TENOR,
+               f"date's longest tenor is under {MIN_LONGEST_TENOR:g} years (curve too short)", file, problems)
 
     return df.sort_values(["date", "tenor_years"], kind="stable")
 

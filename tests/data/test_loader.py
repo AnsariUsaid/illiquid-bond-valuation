@@ -22,6 +22,7 @@ GOOD_CURVE = """date,tenor_years,zero_rate
 2025-04-01,1,0.066
 2025-04-01,5,0.069
 2025-04-01,10,0.071
+2025-04-01,15,0.072
 """
 
 
@@ -41,7 +42,7 @@ def reasons(market) -> list[str]:
 
 def test_good_files_load_without_problems(tmp_path):
     market = load_market(write_files(tmp_path))
-    assert len(market.bonds) == 2 and len(market.trades) == 2 and len(market.curve_points) == 4
+    assert len(market.bonds) == 2 and len(market.trades) == 2 and len(market.curve_points) == 5
     assert market.problems == []
     assert "No problems" in market.problem_summary()
 
@@ -124,9 +125,9 @@ def test_bad_trade_row_is_dropped(tmp_path, bad_row, expected_reason):
 def test_curve_percent_typo_and_thin_dates_are_dropped(tmp_path):
     curve = GOOD_CURVE + "2025-04-01,30,7.2\n" + "2025-04-02,1,0.066\n2025-04-02,5,0.069\n"
     market = load_market(write_files(tmp_path, curve=curve))
-    assert len(market.curve_points) == 4
+    assert len(market.curve_points) == 5
     assert any("not a decimal" in r for r in reasons(market))
-    assert sum("fewer than 3 curve points" in r for r in reasons(market)) == 2
+    assert sum("fewer than 5 curve points" in r for r in reasons(market)) == 2
 
 
 def test_trades_of_dropped_bonds_are_also_dropped(tmp_path):
@@ -167,11 +168,11 @@ def test_duplicate_column_names_are_a_clear_data_error(tmp_path):
 
 def test_infinite_numbers_are_treated_as_missing(tmp_path):
     bonds = GOOD_BONDS.replace(",500\n", ",inf\n")
-    curve = GOOD_CURVE.replace("2025-04-01,1,0.066", "2025-04-01,inf,0.066")
+    curve = GOOD_CURVE.replace("2025-04-01,1,0.066", "2025-04-01,inf,0.066") + "2025-04-01,3,0.068\n"
     market = load_market(write_files(tmp_path, bonds=bonds, curve=curve))
     assert list(market.bonds["bond_id"]) == ["B2"]
     assert "issue_size is missing or not positive" in [p.reason for p in market.problems]
-    assert len(market.curve_points) == 3
+    assert len(market.curve_points) == 5
 
 
 def test_trailing_commas_do_not_shift_the_columns(tmp_path):
@@ -205,3 +206,11 @@ def test_ratings_below_investment_grade_are_out_of_scope(tmp_path):
     market = load_market(write_files(tmp_path, bonds=bonds, trades=GOOD_TRADES.replace("2025-04-02,B1,99.42,25\n", "")))
     assert list(market.bonds["bond_id"]) == ["B2"]
     assert "out of scope" in market.problems[0].reason
+
+
+def test_a_curve_date_that_stops_short_is_dropped(tmp_path):
+    # Five points that only reach 2 years cannot price a 7-year bond: drop the date, say why.
+    short = "".join(f"2025-04-02,{t},0.065\n" for t in [0.25, 0.5, 1, 1.5, 2])
+    market = load_market(write_files(tmp_path, curve=GOOD_CURVE + short))
+    assert set(market.curve_points["date"].astype(str)) == {"2025-04-01"}
+    assert any("too short" in p.reason for p in market.problems)

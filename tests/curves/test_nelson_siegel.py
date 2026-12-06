@@ -29,7 +29,7 @@ def test_recovers_exact_parameters_when_tau_is_on_grid():
 def test_recovers_curve_shape_when_tau_is_off_grid():
     true = NelsonSiegelCurve(beta0=0.07, beta1=-0.02, beta2=0.015, tau=2.345)
     fitted = fit_nelson_siegel(TENORS, true(np.array(TENORS)))
-    grid = np.linspace(0.1, 30, 300)
+    grid = np.linspace(0.25, 30, 300)  # inside the published tenors (outside, the curve is flat)
     worst_gap_bps = np.max(np.abs(fitted(grid) - true(grid))) * 10_000
     assert worst_gap_bps < 0.5
 
@@ -74,7 +74,7 @@ def test_returns_array_for_many_tenors():
 @pytest.mark.parametrize(
     "tenors, rates",
     [
-        ([1, 2], [0.06, 0.07]),  # too few points
+        ([1, 2, 3, 5], [0.06, 0.065, 0.068, 0.07]),  # too few points (4: exact fits are too easy)
         ([1, 2, 3], [0.06, float("nan"), 0.07]),  # missing value
         ([0, 2, 3], [0.06, 0.065, 0.07]),  # zero tenor
         ([1, 2, 3], [0.06, 0.07]),  # length mismatch
@@ -87,3 +87,21 @@ def test_bad_input_raises(tenors, rates):
 
 def test_annual_to_continuous():
     assert annual_to_continuous(0.07) == pytest.approx(math.log(1.07))
+
+
+# --- Sparse curves (found by review: a 3-point fit gave a 25% "short rate") -------------
+
+
+def test_sparse_noisy_curve_stays_between_its_points():
+    tenors = [1, 2, 5, 7, 10]
+    rates = [0.0600, 0.0652, 0.0698, 0.0711, 0.0720]  # a little noise, as published data has
+    fitted = fit_nelson_siegel(tenors, rates)
+    grid = np.array([0.01, 0.1, 0.25, 0.5, 1, 3, 5, 10, 15, 30])
+    assert np.all(fitted(grid) > min(rates) - 0.003) and np.all(fitted(grid) < max(rates) + 0.003)
+    assert 1 <= fitted.tau <= 10  # the hump sits where there is data
+
+
+def test_rates_are_flat_outside_the_published_tenors():
+    fitted = fit_nelson_siegel(TENORS[2:8], [0.06, 0.064, 0.067, 0.069, 0.070, 0.071])  # 1y .. 10y
+    assert fitted(0.1) == fitted(0.5) == fitted(1)
+    assert fitted(15) == fitted(30) == fitted(10)

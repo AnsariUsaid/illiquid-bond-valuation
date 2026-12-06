@@ -15,6 +15,13 @@ Bonds mature at any time, so we fit a smooth curve through those points:
 
 Rates are continuously compounded decimals (0.07 = 7%), matching the Z-spread
 pricing in illiquid.bonds.pricing.
+
+Guard rails (found by testing sparse curves): with only a few points, many shapes fit
+them exactly and the formula can shoot off outside the points (a 25% "short rate" from
+a curve that starts at 1 year). So we (1) need at least MIN_POINTS points, (2) only try
+tau values between the shortest and longest tenor, and (3) never extrapolate the shape:
+below the shortest tenor the rate stays at the shortest tenor's rate, above the longest
+it stays at the longest one's ("flat extrapolation", a common market convention).
 """
 
 import math
@@ -25,7 +32,7 @@ import numpy as np
 # Candidate values for tau: 200 points from 0.05 to 15 years, evenly spaced on a log scale.
 TAU_GRID = np.geomspace(0.05, 15.0, 200)
 
-MIN_POINTS = 3  # three betas need at least three data points
+MIN_POINTS = 5  # three betas fit any 3 points exactly; 5 leave room to check the shape
 
 
 def shape_functions(t, tau: float) -> tuple[np.ndarray, np.ndarray]:
@@ -48,8 +55,11 @@ class NelsonSiegelCurve:
     beta2: float
     tau: float
     fit_rmse: float = 0.0  # root-mean-square fitting error on the input points (decimal)
+    shortest: float = 0.0        # tenors outside [shortest, longest] get the rate at the edge
+    longest: float = math.inf
 
     def __call__(self, t):
+        t = np.clip(np.asarray(t, dtype=float), self.shortest, self.longest)  # flat extrapolation
         slope, hump = shape_functions(t, self.tau)
         rate = self.beta0 + self.beta1 * slope + self.beta2 * hump
         # Return a plain float for a single maturity, an array for many.
@@ -77,8 +87,13 @@ def fit_nelson_siegel(tenors, rates) -> NelsonSiegelCurve:
     if np.any(tenors <= 0):
         raise ValueError("tenors must be positive (in years)")
 
+    # Only taus inside the range of the data: the hump must sit where there are points.
+    taus = TAU_GRID[(TAU_GRID >= tenors.min()) & (TAU_GRID <= tenors.max())]
+    if len(taus) == 0:
+        taus = TAU_GRID[[np.argmin(np.abs(TAU_GRID - tenors.max()))]]
+
     best = None  # (squared error, tau, betas)
-    for tau in TAU_GRID:
+    for tau in taus:
         slope, hump = shape_functions(tenors, tau)
         X = np.column_stack([np.ones_like(tenors), slope, hump])
         betas, *_ = np.linalg.lstsq(X, rates, rcond=None)
@@ -93,6 +108,8 @@ def fit_nelson_siegel(tenors, rates) -> NelsonSiegelCurve:
         beta2=float(betas[2]),
         tau=tau,
         fit_rmse=math.sqrt(squared_error / len(tenors)),
+        shortest=float(tenors.min()),
+        longest=float(tenors.max()),
     )
 
 
