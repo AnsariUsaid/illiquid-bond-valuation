@@ -8,6 +8,7 @@ Two kinds of problems:
     run, but bad data must never be hidden either.
 """
 
+import csv
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,8 @@ BONDS_FILE = "bonds.csv"
 TRADES_FILE = "trades.csv"
 CURVE_FILE = "riskfree_curve.csv"
 
+TOO_MANY_DROPPED = 0.20  # warn when more than 20% of a file's rows are dropped
+
 
 class DataError(ValueError):
     """The input cannot be used at all (missing file, missing column, nothing valid left)."""
@@ -54,6 +57,7 @@ class MarketData:
     trades: pd.DataFrame
     curve_points: pd.DataFrame
     problems: list[Problem] = field(default_factory=list)
+    rows_read: dict[str, int] = field(default_factory=dict)  # data rows in each file, before checks
 
     def problem_summary(self) -> str:
         """Short human-readable count of dropped rows, grouped by file and reason."""
@@ -63,6 +67,13 @@ class MarketData:
         lines = [f"Dropped {len(self.problems)} invalid row(s):"]
         for (file, reason), n in sorted(counts.items()):
             lines.append(f"  {file}: {n} x {reason}")
+        # Losing a big share of one file is usually a format problem (e.g. dates written
+        # DD/MM/YYYY), not lots of bad rows, so say so loudly.
+        dropped = Counter(p.file for p in self.problems)
+        for file, n in sorted(dropped.items()):
+            total = self.rows_read.get(file, 0)
+            if total and n / total > TOO_MANY_DROPPED:
+                lines.append(f"WARNING {file}: {n} of {total} rows dropped. Check the file's format.")
         return "\n".join(lines)
 
 
@@ -70,16 +81,48 @@ class MarketData:
 # Small helpers
 # ---------------------------------------------------------------------------
 
-def _read_csv(path: Path, required_columns: list[str]) -> pd.DataFrame:
+def _read_csv(path: Path, required_columns: list[str], problems: list[Problem]) -> pd.DataFrame:
+    """Read one input file as text, row by row.
+
+    We use Python's csv reader (not pandas) so that each row can be judged on its own:
+      - blank lines are skipped, but line numbers still match what an editor shows;
+      - empty values after the last column (a trailing comma) are ignored;
+      - a row with MORE values than the header (e.g. "1,200" written with a comma) is
+        dropped with a reason, instead of shifting columns or stopping the whole run.
+    A file that cannot be read at all raises a clear DataError.
+    """
     if not path.exists():
         raise DataError(f"missing input file: {path}")
-    df = pd.read_csv(path, dtype=str, keep_default_na=False)  # read as text; we convert ourselves
-    df.columns = [c.strip() for c in df.columns]
-    missing = [c for c in required_columns if c not in df.columns]
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:  # utf-8-sig also accepts Excel's BOM
+            reader = csv.reader(f)
+            header = [c.strip() for c in next(reader, [])]
+            rows, lines = [], []
+            for values in reader:
+                if not any(v.strip() for v in values):
+                    continue  # blank line
+                while len(values) > len(header) and values[-1].strip() == "":
+                    values = values[:-1]  # trailing commas
+                if len(values) > len(header):
+                    problems.append(Problem(path.name, reader.line_num, "row has more values than the header"))
+                    continue
+                rows.append(values + [""] * (len(header) - len(values)))  # short rows: missing values
+                lines.append(reader.line_num)
+    except UnicodeDecodeError:
+        raise DataError(f"{path.name} is not UTF-8 text; save it as UTF-8 CSV") from None
+    except csv.Error as error:
+        raise DataError(f"{path.name} could not be read as CSV: {error}") from None
+
+    if not header:
+        raise DataError(f"{path.name} is empty (no header row)")
+    repeated = sorted({c for c in header if header.count(c) > 1})
+    if repeated:
+        raise DataError(f"{path.name} has column(s) more than once: {repeated}")
+    missing = [c for c in required_columns if c not in header]
     if missing:
         raise DataError(f"{path.name} is missing required column(s): {missing}")
-    df = df[required_columns].copy()
-    df["_line"] = np.arange(len(df)) + 2  # +1 for the header, +1 because editors count from 1
+    df = pd.DataFrame(rows, columns=header, dtype=str)[required_columns].copy()
+    df["_line"] = lines  # the line in the file, as shown in a text editor
     return df
 
 
@@ -95,16 +138,21 @@ def _to_date(column: pd.Series) -> pd.Series:
 
 
 def _to_number(column: pd.Series) -> pd.Series:
-    return pd.to_numeric(column.str.strip(), errors="coerce")
+    """Text to numbers. Anything unreadable, and "inf", becomes missing (NaN) so the checks drop it."""
+    numbers = pd.to_numeric(column.str.strip(), errors="coerce")
+    return numbers.where(np.isfinite(numbers))
 
 
 # ---------------------------------------------------------------------------
 # One function per file
 # ---------------------------------------------------------------------------
 
-def load_bonds(path: Path, problems: list[Problem]) -> pd.DataFrame:
+def load_bonds(path: Path, problems: list[Problem], rows_read: dict | None = None) -> pd.DataFrame:
     file = path.name
-    df = _read_csv(path, BOND_COLUMNS)
+    dropped_before = len(problems)
+    df = _read_csv(path, BOND_COLUMNS, problems)
+    if rows_read is not None:
+        rows_read[file] = len(df) + len(problems) - dropped_before
 
     for col in ["bond_id", "issuer_id", "rating", "sector", "seniority", "day_count"]:
         df[col] = df[col].str.strip()
@@ -133,9 +181,12 @@ def load_bonds(path: Path, problems: list[Problem]) -> pd.DataFrame:
     return df
 
 
-def load_trades(path: Path, bonds: pd.DataFrame, problems: list[Problem]) -> pd.DataFrame:
+def load_trades(path: Path, bonds: pd.DataFrame, problems: list[Problem], rows_read: dict | None = None) -> pd.DataFrame:
     file = path.name
-    df = _read_csv(path, TRADE_COLUMNS)
+    dropped_before = len(problems)
+    df = _read_csv(path, TRADE_COLUMNS, problems)
+    if rows_read is not None:
+        rows_read[file] = len(df) + len(problems) - dropped_before
 
     df["bond_id"] = df["bond_id"].str.strip()
     df["trade_date"] = _to_date(df["trade_date"])
@@ -158,9 +209,12 @@ def load_trades(path: Path, bonds: pd.DataFrame, problems: list[Problem]) -> pd.
     return df.sort_values(["trade_date", "bond_id"], kind="stable")
 
 
-def load_curve(path: Path, problems: list[Problem]) -> pd.DataFrame:
+def load_curve(path: Path, problems: list[Problem], rows_read: dict | None = None) -> pd.DataFrame:
     file = path.name
-    df = _read_csv(path, CURVE_COLUMNS)
+    dropped_before = len(problems)
+    df = _read_csv(path, CURVE_COLUMNS, problems)
+    if rows_read is not None:
+        rows_read[file] = len(df) + len(problems) - dropped_before
 
     df["date"] = _to_date(df["date"])
     df["tenor_years"] = _to_number(df["tenor_years"])
@@ -189,22 +243,33 @@ def load_market(data_dir: str | Path) -> MarketData:
     """Load and check bonds.csv, trades.csv and riskfree_curve.csv from one folder."""
     data_dir = Path(data_dir)
     problems: list[Problem] = []
+    rows_read: dict[str, int] = {}
 
-    bonds = load_bonds(data_dir / BONDS_FILE, problems)
+    bonds = load_bonds(data_dir / BONDS_FILE, problems, rows_read)
     if bonds.empty:  # check now: trades cannot be checked without bonds
         raise DataError("no valid bonds left after checking bonds.csv")
-    trades = load_trades(data_dir / TRADES_FILE, bonds, problems)
-    curve_points = load_curve(data_dir / CURVE_FILE, problems)
+    trades = load_trades(data_dir / TRADES_FILE, bonds, problems, rows_read)
+    if trades.empty:
+        raise DataError(f"no valid trades left after checking trades.csv ({_top_reason(problems, TRADES_FILE)})")
+    curve_points = load_curve(data_dir / CURVE_FILE, problems, rows_read)
 
     if curve_points.empty:
-        raise DataError("no valid risk-free curve left after checking riskfree_curve.csv")
+        raise DataError("no valid risk-free curve left after checking riskfree_curve.csv "
+                        f"({_top_reason(problems, CURVE_FILE)})")
 
     return MarketData(
         bonds=bonds.drop(columns="_line").reset_index(drop=True),
         trades=trades.drop(columns="_line").reset_index(drop=True),
         curve_points=curve_points.drop(columns="_line").reset_index(drop=True),
         problems=problems,
+        rows_read=rows_read,
     )
+
+
+def _top_reason(problems: list[Problem], file: str) -> str:
+    """The most common reason rows of `file` were dropped, as a hint for the error message."""
+    reasons = Counter(p.reason for p in problems if p.file == file)
+    return f"most common problem: {reasons.most_common(1)[0][0]}" if reasons else "the file has no data rows"
 
 
 def bond_from_row(row) -> Bond:

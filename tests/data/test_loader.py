@@ -135,3 +135,65 @@ def test_trades_of_dropped_bonds_are_also_dropped(tmp_path):
     assert list(market.bonds["bond_id"]) == ["B2"]
     assert list(market.trades["bond_id"]) == ["B2"]
     assert "Dropped 2 invalid row(s)" in market.problem_summary()
+
+
+# --- Files broken as a whole: a clear DataError, never a traceback or a silent empty run ---
+
+
+def test_empty_file_is_a_clear_data_error(tmp_path):
+    with pytest.raises(DataError, match="trades.csv is empty"):
+        load_market(write_files(tmp_path, trades=""))
+
+
+def test_row_with_too_many_values_is_dropped_not_fatal(tmp_path):
+    trades = GOOD_TRADES + "2025-04-04,B1,99.4,1,200\n"  # "1,200" written with a comma
+    market = load_market(write_files(tmp_path, trades=trades))
+    assert len(market.trades) == 2
+    assert [(p.line, p.reason) for p in market.problems] == [(4, "row has more values than the header")]
+
+
+def test_non_utf8_file_is_a_clear_data_error(tmp_path):
+    write_files(tmp_path)
+    (tmp_path / "bonds.csv").write_bytes(GOOD_BONDS.replace("NBFC", "Énergie").encode("latin-1"))
+    with pytest.raises(DataError, match="UTF-8"):
+        load_market(tmp_path)
+
+
+def test_duplicate_column_names_are_a_clear_data_error(tmp_path):
+    trades = GOOD_TRADES.replace("quantity\n", "quantity, bond_id\n").replace(",25\n", ",25,B1\n").replace(",10\n", ",10,B2\n")
+    with pytest.raises(DataError, match="more than once"):
+        load_market(write_files(tmp_path, trades=trades))
+
+
+def test_infinite_numbers_are_treated_as_missing(tmp_path):
+    bonds = GOOD_BONDS.replace(",500\n", ",inf\n")
+    curve = GOOD_CURVE.replace("2025-04-01,1,0.066", "2025-04-01,inf,0.066")
+    market = load_market(write_files(tmp_path, bonds=bonds, curve=curve))
+    assert list(market.bonds["bond_id"]) == ["B2"]
+    assert "issue_size is missing or not positive" in [p.reason for p in market.problems]
+    assert len(market.curve_points) == 3
+
+
+def test_trailing_commas_do_not_shift_the_columns(tmp_path):
+    trades = GOOD_TRADES.replace(",25\n", ",25,\n").replace(",10\n", ",10,\n")
+    market = load_market(write_files(tmp_path, trades=trades))
+    assert len(market.trades) == 2 and market.problems == []
+
+
+def test_a_file_with_no_valid_trades_stops_with_a_hint(tmp_path):
+    # Every date in the wrong format: all rows dropped. This used to carry on and crash later.
+    trades = GOOD_TRADES.replace("2025-04-02", "02/04/2025").replace("2025-04-03", "03/04/2025")
+    with pytest.raises(DataError, match="no valid trades"):
+        load_market(write_files(tmp_path, trades=trades))
+
+
+def test_dropping_most_of_a_file_is_flagged_as_a_format_problem(tmp_path):
+    trades = GOOD_TRADES + "2025-04-04,B1,99.5,5\n" + "04/04/2025,B1,99.5,5\n" * 3
+    summary = load_market(write_files(tmp_path, trades=trades)).problem_summary()
+    assert "trades.csv: 3 of 6 rows dropped" in summary
+
+
+def test_line_numbers_count_blank_lines(tmp_path):
+    trades = GOOD_TRADES + "\n\n2025-04-04,B1,-5,10\n"  # bad row on line 6 of the file
+    market = load_market(write_files(tmp_path, trades=trades))
+    assert [(p.file, p.line) for p in market.problems] == [("trades.csv", 6)]
