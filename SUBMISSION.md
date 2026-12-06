@@ -1,12 +1,12 @@
 **Submission Header:** Problem 2 – Illiquid Asset Valuation & Uncertainty Calibration
 
-**Candidate Name:** Ansari Usaid
+**Candidate Name:** Ansari Usaid Anzer
 
 **Institution & Roll Identifier:** Vellore Institute of Technology, Vellore | 23BCE0574
 
 **GitHub Repository Link:** https://github.com/AnsariUsaid/illiquid-bond-valuation
 
-**Target Commit Hash:** SHA_PLACEHOLDER
+**Target Commit Hash:** 5fb9c2b002a61adde74f7962c0288cb65dea9fb5
 
 ## 1. Problem Definition
 Most Indian corporate bonds rarely trade, yet desks need a daily fair price for each with an honest error bar: a 90% range must hold ~90% of next outcomes for fresh and stale bonds alike, not just on average.
