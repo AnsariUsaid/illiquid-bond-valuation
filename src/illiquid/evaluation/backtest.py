@@ -18,7 +18,7 @@ import pandas as pd
 
 from illiquid.bonds import clean_prices_from_zspreads
 from illiquid.curves import CurveHistory
-from illiquid.data.loader import bonds_by_id
+from illiquid.data.loader import DataError, bonds_by_id
 from illiquid.models.baselines import last_price, peer_average_spread
 from illiquid.models.estimator import estimate_spreads, fit_estimator
 from illiquid.uncertainty import LEVELS, AdaptiveConformalCalibrator
@@ -63,7 +63,7 @@ def run_backtest(
         all_dates |= {pd.Timestamp(d) for d in truth["date"].unique()}
     days = sorted(d for d in all_dates if d >= first_day)
     if not days:
-        raise ValueError(f"need more than {WARM_UP_DAYS} days of curve history to run a backtest")
+        raise DataError(f"need more than {WARM_UP_DAYS} days of curve history to run a backtest")
 
     bond_objects = bonds_by_id(bonds)
     trades_by_day = {day: group for day, group in spread_trades.groupby("trade_date")}

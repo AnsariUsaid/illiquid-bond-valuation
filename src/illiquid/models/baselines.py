@@ -11,6 +11,8 @@ strictly BEFORE the valuation date.
 import numpy as np
 import pandas as pd
 
+from illiquid.data.loader import DataError
+
 # Remaining-maturity buckets (years) used to decide which bonds are "similar".
 MATURITY_BUCKETS = [0, 3, 7, np.inf]
 PEER_WINDOW_DAYS = 90
@@ -37,7 +39,7 @@ def peer_average_spread(spread_trades: pd.DataFrame, bonds: pd.DataFrame, value_
         & (spread_trades["trade_date"] >= value_date - pd.Timedelta(days=PEER_WINDOW_DAYS))
     ].copy()
     if recent.empty:
-        raise ValueError(f"no trades in the {PEER_WINDOW_DAYS} days before {value_date.date()}")
+        raise DataError(f"no trades in the {PEER_WINDOW_DAYS} days before {value_date.date()}")
 
     recent["bucket"] = _maturity_bucket((recent["maturity_date"] - recent["trade_date"]).dt.days / 365)
     by_rating_bucket = recent.groupby(["rating", "bucket"])["spread_bps"].mean()

@@ -9,6 +9,7 @@
 """
 
 import argparse
+import sys
 import time
 
 from illiquid import __version__
@@ -116,7 +117,13 @@ def main(argv: list[str] | None = None) -> None:
     if args.command is None:
         print(f"illiquid v{__version__}. Try: illiquid run   (or illiquid --help)")
         return
-    args.handler(args)
+    from illiquid.data import DataError
+
+    try:
+        args.handler(args)
+    except DataError as error:  # a problem with the input: one clear line, no traceback
+        print(f"Input error: {error}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

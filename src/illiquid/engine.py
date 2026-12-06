@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from illiquid.curves import CurveHistory, fit_curve_history
-from illiquid.data import MarketData, load_market
+from illiquid.data import DataError, MarketData, load_market
 from illiquid.evaluation.backtest import BacktestResult, run_backtest
 from illiquid.evaluation.metrics import build_metrics
 from illiquid.models.estimator import estimate_spreads, fit_estimator
@@ -66,8 +66,10 @@ def run_pipeline(
 ) -> RunResult:
     """Run everything on the three CSV files in `data_dir`.
 
-    as_of: value bonds on this date using only data from before it. By default the
-    valuation date is the business day after the last curve date, so every trade counts.
+    as_of: value bonds on this date (YYYY-MM-DD) using only data from before it. A weekend or
+    holiday-like date rolls forward to the next business day. By default the valuation date is
+    the business day after the last curve date or the last trade, whichever is later, so every
+    trade counts.
     on_stage(i, name) is called as each of STAGES starts; on_progress(0..1) reports how far
     the history replay (the slow part) has got. Both are optional and only used by the UI.
     """
@@ -78,13 +80,15 @@ def run_pipeline(
     curves = fit_curve_history(market.curve_points)
 
     if as_of is not None:
-        value_date = pd.Timestamp(as_of)
+        value_date = parse_as_of(as_of)
         earlier = [d for d in curves.dates if pd.Timestamp(d) < value_date]
         if not earlier:
-            raise ValueError(f"no risk-free curve before {as_of}")
+            raise DataError(f"no risk-free curve before {as_of}")
         curves = CurveHistory({d: curves.curve_on(d) for d in earlier})
     else:
-        value_date = pd.Timestamp(curves.dates[-1]) + pd.offsets.BDay(1)
+        # Base it on the trades too: trades after the last curve date would otherwise be cut off.
+        last_day = max(pd.Timestamp(curves.dates[-1]), market.trades["trade_date"].max())
+        value_date = last_day + pd.offsets.BDay(1)
 
     on_stage(2, STAGES[2])
     spread_trades, skipped = add_trade_spreads(market.trades, market.bonds, curves)
@@ -97,6 +101,9 @@ def run_pipeline(
 
     on_stage(3, STAGES[3])
     backtest = run_backtest(market.bonds, spread_trades, curves, truth, on_progress=on_progress)
+    if backtest.trade_log.empty:
+        raise DataError("no trade could be replayed: every trade falls inside the first "
+                         "warm-up month or after the valuation date. Supply a longer history.")
 
     on_stage(4, STAGES[4])
     estimator = fit_estimator(spread_trades, value_date)
@@ -129,6 +136,18 @@ def run_pipeline(
     }
 
     return RunResult(valuations, backtest, metrics, market.problem_summary(), market, curves, spread_trades)
+
+
+def parse_as_of(text: str) -> pd.Timestamp:
+    """The --as-of date: strict YYYY-MM-DD, moved to the next business day if it is a weekend.
+
+    Bonds settle on business days, so a Saturday valuation really means the next Monday.
+    """
+    try:
+        day = pd.to_datetime(text, format="%Y-%m-%d")
+    except (ValueError, TypeError):
+        raise DataError(f"--as-of must be a date written YYYY-MM-DD, got {text!r}") from None
+    return pd.offsets.BDay().rollforward(day)
 
 
 def round_numbers(table: pd.DataFrame, decimals: int = 4) -> pd.DataFrame:

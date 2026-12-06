@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
+from illiquid.data.loader import DataError
 from illiquid.models.features import make_features
 
 TRAINING_WINDOW_DAYS = 90   # learn from the last 90 days of trades
@@ -55,7 +56,7 @@ def fit_spread_model(spread_trades: pd.DataFrame, model_date: pd.Timestamp) -> S
         & (spread_trades["trade_date"] >= model_date - pd.Timedelta(days=TRAINING_WINDOW_DAYS))
     ]
     if len(recent) < MIN_TRAINING_TRADES:
-        raise ValueError(f"need at least {MIN_TRAINING_TRADES} recent trades to train, got {len(recent)}")
+        raise DataError(f"need at least {MIN_TRAINING_TRADES} recent trades to train, got {len(recent)}")
 
     sectors = sorted(recent["sector"].unique())
     features = make_features(recent, recent["trade_date"], model_date, sectors)
