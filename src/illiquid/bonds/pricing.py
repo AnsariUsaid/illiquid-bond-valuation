@@ -23,7 +23,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from illiquid.bonds.bond import Bond
-from illiquid.bonds.daycount import actual_days, year_fraction
+from illiquid.bonds.daycount import ACT_ACT_ICMA, THIRTY_360, actual_days, year_fraction
 from illiquid.bonds.schedule import coupon_schedule
 
 # Search range for solving yields and spreads: -50% to +500%.
@@ -54,11 +54,21 @@ def coupon_period(bond: Bond, settle: date) -> tuple[date, date]:
     raise AssertionError("unreachable: settle was checked to be before maturity")
 
 
+# Day counts whose full regular coupons are always exactly coupon / frequency. Using the day
+# count for them too gave 30/360 month-end bonds alternating coupons (3.9556 / 4.0667, not 4.0).
+FIXED_COUPON_DAY_COUNTS = (ACT_ACT_ICMA, THIRTY_360)
+
+
 def _coupon_amount(bond: Bond, period_start: date, period_end: date) -> float:
     """Coupon paid at the end of one period, per 100 face.
 
-    Interest only accrues from the issue date, so a short first period pays less.
+    A full regular period pays exactly 100 x coupon / frequency (ACT/ACT-ICMA and 30/360).
+    The day count is used only where a period is not full: interest accrues from the issue
+    date, so a short first period pays less. ACT/365F coupons follow actual days, as that
+    convention does (182/365 one half-year, 183/365 the next).
     """
+    if period_start >= bond.issue_date and bond.day_count in FIXED_COUPON_DAY_COUNTS:
+        return 100.0 * bond.coupon_rate / bond.frequency
     accrual_start = max(period_start, bond.issue_date)
     fraction = year_fraction(
         accrual_start, period_end, bond.day_count,

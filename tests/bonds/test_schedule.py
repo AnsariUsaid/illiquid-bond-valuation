@@ -25,6 +25,12 @@ def test_month_end_dates_do_not_drift():
     assert dates[1:] == [date(2025, 2, 28), date(2025, 8, 31), date(2026, 2, 28), date(2026, 8, 31)]
 
 
+def test_february_month_end_maturity_pays_on_month_ends():
+    # Matures 29 Feb: without the end-of-month rule, coupons fell on 29 Aug, not 31 Aug.
+    dates = coupon_schedule(date(2024, 2, 29), date(2026, 2, 28), frequency=2)
+    assert dates[1:] == [date(2024, 8, 31), date(2025, 2, 28), date(2025, 8, 31), date(2026, 2, 28)]
+
+
 def test_short_first_period_starts_before_issue():
     dates = coupon_schedule(date(2024, 3, 1), date(2027, 6, 15), frequency=1)
     assert dates[0] == date(2023, 6, 15)  # notional start, before issue

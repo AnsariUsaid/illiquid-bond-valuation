@@ -35,6 +35,10 @@ def coupon_schedule(issue_date: date, maturity_date: date, frequency: int) -> li
     Each date is computed directly from the maturity date (maturity minus k periods)
     instead of stepping from the previous date. Stepping would let month-end dates
     drift: 31 Aug -> 28 Feb -> 28 Aug. Computing from maturity keeps 31 Aug.
+
+    End-of-month rule: if the bond matures on the last day of a month, every coupon is
+    paid on the last day of its month. Without it, a bond maturing on 29 Feb would pay
+    on 29 Aug instead of 31 Aug.
     """
     if frequency not in ALLOWED_FREQUENCIES:
         raise ValueError(f"frequency must be one of {ALLOWED_FREQUENCIES}, got {frequency}")
@@ -42,10 +46,13 @@ def coupon_schedule(issue_date: date, maturity_date: date, frequency: int) -> li
         raise ValueError("maturity_date must be after issue_date")
 
     months_per_period = 12 // frequency
+    month_end = maturity_date.day == calendar.monthrange(maturity_date.year, maturity_date.month)[1]
     dates = []
     k = 0
     while True:
         d = add_months(maturity_date, -k * months_per_period)
+        if month_end:
+            d = d.replace(day=calendar.monthrange(d.year, d.month)[1])
         dates.append(d)
         if d <= issue_date:
             break

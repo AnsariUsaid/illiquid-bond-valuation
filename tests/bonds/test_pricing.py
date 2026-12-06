@@ -41,6 +41,22 @@ def test_par_bond_prices_at_100_on_coupon_date(day_count):
     assert clean_price_from_yield(bond, date(2024, 9, 15), 0.08) == pytest.approx(100.0, abs=1e-10)
 
 
+@pytest.mark.parametrize("day_count", [ACT_ACT_ICMA, THIRTY_360])
+def test_month_end_bond_pays_equal_regular_coupons(day_count):
+    # 31 Aug / 28 Feb under 30/360 used to pay 3.9556 and 4.0667 instead of 4.0 each time.
+    bond = Bond(date(2024, 8, 31), date(2028, 8, 31), coupon_rate=0.08, frequency=2, day_count=day_count)
+    amounts = [amount for _, amount in cash_flows(bond, date(2024, 9, 2))]
+    assert amounts[:-1] == pytest.approx([4.0] * (len(amounts) - 1))
+    assert amounts[-1] == pytest.approx(104.0)
+
+
+def test_act_365f_coupons_follow_actual_days():
+    # ACT/365F really does pay by days: 181/365 for Sep-Mar, 184/365 for Mar-Sep.
+    bond = Bond(date(2024, 9, 15), date(2026, 9, 15), coupon_rate=0.08, frequency=2, day_count=ACT_365F)
+    amounts = [amount for _, amount in cash_flows(bond, date(2024, 9, 16))]
+    assert amounts[0] == pytest.approx(8 * 181 / 365)
+
+
 # --- Accrued interest ----------------------------------------------------
 
 
